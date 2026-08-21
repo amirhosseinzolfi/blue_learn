@@ -17,6 +17,7 @@ const api = {
     get: (path) => axios.get(`${API_BASE}${path}`).then(r => r.data),
     post: (path, body, opts) => axios.post(`${API_BASE}${path}`, body, opts).then(r => r.data),
     patch: (path, body) => axios.patch(`${API_BASE}${path}`, body).then(r => r.data),
+    put: (path, body) => axios.put(`${API_BASE}${path}`, body).then(r => r.data),
     delete: (path) => axios.delete(`${API_BASE}${path}`).then(r => r.data),
 
     login:    (username, password) => api.post('/login', { username, password }),
@@ -36,6 +37,7 @@ const api = {
     syncStudyTime:    (id, seconds) => api.post(`/items/${id}/study-time`, { seconds }),
     deleteCourse:     (id) => api.delete(`/courses/${id}`),
     patchCourse:      (id, body) => api.patch(`/courses/${id}`, body),
+    updateCourseOutline: (id, body) => api.put(`/courses/${id}/outline`, body),
     uploadCover:      (id, file) => {
         const fd = new FormData();
         fd.append('file', file);

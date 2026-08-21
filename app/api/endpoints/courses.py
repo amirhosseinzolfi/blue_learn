@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app import models, database
 from app.logger import logger
-from app.schemas import CourseCreate, CourseOut, CourseUpdate
+from app.schemas import CourseCreate, CourseOut, CourseUpdate, CourseOutlineUpdate
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
 from app.api.endpoints.auth import get_current_user
@@ -39,7 +39,8 @@ def create_course(
         target_user_summary=course.target_user_summary,
         course_goal=course.course_goal,
         learning_outcomes=json.dumps(course.learning_outcomes),
-        prerequisites=json.dumps(course.prerequisites)
+        prerequisites=json.dumps(course.prerequisites),
+        color=course.color or "purple"
     )
     db.add(db_course)
     db.commit()
@@ -285,23 +286,143 @@ def update_course(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-    """Updates basic details (e.g. title, theme color) of an existing course."""
+    """Updates course metadata: title, description, level, hours, goal, audience, outcomes, prerequisites, theme color."""
+    import json
     course = db.query(models.Course).filter(
         models.Course.id == course_id,
         models.Course.user_id == current_user.id
     ).first()
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
-    
+
     if update_data.title is not None:
         course.title = update_data.title
+    if update_data.short_title is not None:
+        course.short_title = update_data.short_title
+    if update_data.course_description is not None:
+        course.course_description = update_data.course_description
+        course.description = update_data.course_description
+    if update_data.level is not None:
+        course.level = update_data.level
+    if update_data.total_estimated_hours is not None:
+        course.total_estimated_hours = update_data.total_estimated_hours
+        course.hours = update_data.total_estimated_hours
+    if update_data.target_user_summary is not None:
+        course.target_user_summary = update_data.target_user_summary
+    if update_data.course_goal is not None:
+        course.course_goal = update_data.course_goal
+    if update_data.learning_outcomes is not None:
+        course.learning_outcomes = json.dumps(update_data.learning_outcomes)
+    if update_data.prerequisites is not None:
+        course.prerequisites = json.dumps(update_data.prerequisites)
     if update_data.color is not None:
         course.color = update_data.color
-        
+
     db.commit()
     db.refresh(course)
     logger.log_success(f"Updated course {course_id}")
     return course
+
+@router.put("/courses/{course_id}/outline", response_model=CourseOut)
+def update_course_outline(
+    course_id: int,
+    outline: CourseOutlineUpdate,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Applies user hand-edits to a course's chapter/session outline. Sessions matched by id keep their
+    completion state, generated content, and study time; unmatched ids are removed and idless sessions are created."""
+    import json
+    course = db.query(models.Course).filter(
+        models.Course.id == course_id,
+        models.Course.user_id == current_user.id
+    ).first()
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found")
+
+    existing_items = {item.id: item for item in course.items}
+    kept_ids = set()
+    order = 0
+    for chapter in outline.chapters:
+        for session in chapter.sessions:
+            if session.id is not None and session.id in existing_items:
+                item = existing_items[session.id]
+                item.session_id = session.session_id
+                item.chapter = chapter.title
+                item.chapter_id = chapter.chapter_id
+                item.title = session.title
+                item.description = session.description
+                item.learning_objectives = json.dumps(session.learning_objectives)
+                item.key_concepts = json.dumps(session.key_concepts)
+                item.order = order
+                kept_ids.add(item.id)
+            else:
+                db.add(models.OutlineItem(
+                    course_id=course.id,
+                    session_id=session.session_id,
+                    chapter=chapter.title,
+                    chapter_id=chapter.chapter_id,
+                    title=session.title,
+                    description=session.description,
+                    learning_objectives=json.dumps(session.learning_objectives),
+                    key_concepts=json.dumps(session.key_concepts),
+                    order=order,
+                    is_completed=False,
+                    content=None,
+                    study_time=0
+                ))
+            order += 1
+
+    for item_id, item in existing_items.items():
+        if item_id not in kept_ids:
+            db.delete(item)
+
+    course.sessions = order
+    db.commit()
+    db.refresh(course)
+    logger.log_success(f"Updated outline for course {course_id} ({order} sessions)")
+
+    completed = [i for i in course.items if i.is_completed]
+    progress = (len(completed) / len(course.items) * 100) if course.items else 0
+    items_with_parsed_json = []
+    for item in sorted(course.items, key=lambda x: x.order):
+        items_with_parsed_json.append({
+            "id": item.id,
+            "session_id": item.session_id,
+            "title": item.title,
+            "chapter": item.chapter,
+            "chapter_id": item.chapter_id,
+            "description": item.description,
+            "learning_objectives": json.loads(item.learning_objectives) if item.learning_objectives else [],
+            "key_concepts": json.loads(item.key_concepts) if item.key_concepts else [],
+            "order": item.order,
+            "is_completed": item.is_completed,
+            "content": item.content,
+            "study_time": item.study_time
+        })
+
+    return {
+        "id": course.id,
+        "title": course.title,
+        "short_title": course.short_title,
+        "description": course.description,
+        "course_description": course.course_description,
+        "level": course.level,
+        "hours": course.hours,
+        "total_estimated_hours": course.total_estimated_hours,
+        "sessions": course.sessions,
+        "target_user_summary": course.target_user_summary,
+        "course_goal": course.course_goal,
+        "learning_outcomes": json.loads(course.learning_outcomes) if course.learning_outcomes else [],
+        "prerequisites": json.loads(course.prerequisites) if course.prerequisites else [],
+        "progress": progress,
+        "color": course.color or "purple",
+        "cover_image": course.cover_image,
+        "is_published": course.is_published,
+        "published_at": course.published_at.isoformat() if course.published_at else None,
+        "source_course_id": course.source_course_id,
+        "items": items_with_parsed_json
+    }
 
 @router.post("/courses/{course_id}/cover")
 async def upload_course_cover(

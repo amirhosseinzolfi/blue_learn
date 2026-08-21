@@ -1,16 +1,55 @@
+const { useState, useRef, useEffect } = React;
 const {
-    BookOpen, Layout, Zap, BarChart, Settings, Sparkles
+    BookOpen, Layout, Zap, BarChart, Settings, Sparkles, Edit2
 } = window.Icons;
 
-function Sidebar({ currentView, onNavigate, openChatModal, onLogout }) {
+// Minimal popover offering the two ways to start a new course: AI-guided or hand-authored
+function NewCourseMenu({ open, align, onPickSmart, onPickManual }) {
+    if (!open) return null;
+    const posClass = align === 'mobile' ? 'absolute top-full mt-2 left-0' : 'absolute bottom-full mb-2 right-0';
+    return (
+        <div className={`${posClass} z-50 min-w-[200px] bg-[#1a1525] border border-purple-500/20 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.5)] overflow-hidden backdrop-blur-sm`}>
+            <button type="button" onClick={onPickSmart} className="w-full text-right px-4 py-3 flex items-center gap-3 text-slate-200 hover:bg-primary/10 hover:text-primary transition-colors">
+                <Sparkles size={16} className="text-primary shrink-0" />
+                <span className="flex flex-col items-start">
+                    <span className="text-xs font-bold">ساخت هوشمند</span>
+                    <span className="text-[10px] opacity-60">با هوش مصنوعی بلو</span>
+                </span>
+            </button>
+            <button type="button" onClick={onPickManual} className="w-full text-right px-4 py-3 flex items-center gap-3 text-slate-200 hover:bg-primary/10 hover:text-primary transition-colors border-t border-purple-500/10">
+                <Edit2 size={16} className="text-primary shrink-0" />
+                <span className="flex flex-col items-start">
+                    <span className="text-xs font-bold">ساخت دستی</span>
+                    <span className="text-[10px] opacity-60">وارد کردن اطلاعات دوره توسط خودتان</span>
+                </span>
+            </button>
+        </div>
+    );
+}
+
+function Sidebar({ currentView, onNavigate, onOpenChatModal, onOpenCourseCreateModal, onLogout }) {
     const navItems = [
-        { view: 'courses', icon: Layout, label: 'دوره\u200cها' },
-        { view: 'micro', icon: Zap, label: 'میکرو دوره\u200cها' },
+        { view: 'courses', icon: Layout, label: 'دوره‌ها' },
+        { view: 'micro', icon: Zap, label: 'میکرو دوره‌ها' },
         { view: 'progress', icon: BarChart, label: 'پیشرفت' },
         { view: 'settings', icon: Settings, label: 'تنظیمات' },
     ];
 
     const navigate = (view) => { onNavigate(view); };
+
+    const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const desktopMenuRef = useRef(null);
+    const mobileMenuRef = useRef(null);
+
+    useEffect(() => {
+        const onClickOutside = (e) => {
+            if (desktopMenuRef.current && !desktopMenuRef.current.contains(e.target)) setDesktopMenuOpen(false);
+            if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target)) setMobileMenuOpen(false);
+        };
+        document.addEventListener('mousedown', onClickOutside);
+        return () => document.removeEventListener('mousedown', onClickOutside);
+    }, []);
 
     return (
         <>
@@ -48,9 +87,9 @@ function Sidebar({ currentView, onNavigate, openChatModal, onLogout }) {
                     </nav>
 
                     {/* New course button */}
-                    <div className="p-2.5 pb-4 shrink-0 border-t border-white/[0.04]">
+                    <div className="p-2.5 pb-4 shrink-0 border-t border-white/[0.04] relative" ref={desktopMenuRef}>
                         <button
-                            onClick={openChatModal}
+                            onClick={() => setDesktopMenuOpen(o => !o)}
                             title="دوره جدید"
                             className="w-full h-10 flex items-center rounded-xl bg-primary/20 hover:bg-primary/30 border border-primary/25 hover:border-primary/50 text-primary transition-all duration-200 group/btn overflow-hidden"
                         >
@@ -59,9 +98,12 @@ function Sidebar({ currentView, onNavigate, openChatModal, onLogout }) {
                             </span>
                             <span className="text-[15px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pr-1">دوره جدید</span>
                         </button>
+                        <NewCourseMenu
+                            open={desktopMenuOpen} align="desktop"
+                            onPickSmart={() => { setDesktopMenuOpen(false); onOpenChatModal(); }}
+                            onPickManual={() => { setDesktopMenuOpen(false); onOpenCourseCreateModal(); }}
+                        />
                     </div>
-
-
                 </aside>
             </div>
 
@@ -85,14 +127,20 @@ function Sidebar({ currentView, onNavigate, openChatModal, onLogout }) {
                             </button>
                         ))}
                     </div>
-                    <button
-                        onClick={openChatModal}
-                        className="mr-1 p-2 rounded-xl text-primary bg-primary/15 hover:bg-primary/25 border border-primary/20 transition-all duration-200 flex items-center justify-center"
-                        title="دوره جدید"
-                    >
-                        <Sparkles size={16} />
-                    </button>
-
+                    <div className="relative mr-1" ref={mobileMenuRef}>
+                        <button
+                            onClick={() => setMobileMenuOpen(o => !o)}
+                            className="p-2 rounded-xl text-primary bg-primary/15 hover:bg-primary/25 border border-primary/20 transition-all duration-200 flex items-center justify-center"
+                            title="دوره جدید"
+                        >
+                            <Sparkles size={16} />
+                        </button>
+                        <NewCourseMenu
+                            open={mobileMenuOpen} align="mobile"
+                            onPickSmart={() => { setMobileMenuOpen(false); onOpenChatModal(); }}
+                            onPickManual={() => { setMobileMenuOpen(false); onOpenCourseCreateModal(); }}
+                        />
+                    </div>
                 </div>
             </header>
         </>

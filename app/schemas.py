@@ -152,6 +152,7 @@ class CourseCreate(BaseModel):
     learning_outcomes: List[str]
     prerequisites: List[str]
     chapters: List[OutlineChapterCreate]
+    color: Optional[str] = None
     generate_cover: Optional[bool] = False
 
 
@@ -282,4 +283,35 @@ class StudyTimeUpdate(BaseModel):
 class CourseUpdate(BaseModel):
     """API payload containing course patch changes."""
     title: Optional[str] = None
+    short_title: Optional[str] = None
+    course_description: Optional[str] = None
+    level: Optional[str] = None
+    total_estimated_hours: Optional[int] = None
+    target_user_summary: Optional[str] = None
+    course_goal: Optional[str] = None
+    learning_outcomes: Optional[List[str]] = None
+    prerequisites: Optional[List[str]] = None
     color: Optional[str] = None
+
+
+class OutlineItemEdit(BaseModel):
+    """Syllabus item edit schema. `id` identifies an existing session to preserve its progress/content; omit for a new session."""
+    id: Optional[int] = None
+    session_id: Optional[str] = None
+    title: str
+    description: Optional[str] = ""
+    learning_objectives: List[str] = []
+    key_concepts: List[str] = []
+
+
+class OutlineChapterEdit(BaseModel):
+    """Syllabus chapter edit schema."""
+    chapter_id: Optional[str] = None
+    title: str
+    description: Optional[str] = ""
+    sessions: List[OutlineItemEdit]
+
+
+class CourseOutlineUpdate(BaseModel):
+    """API payload for hand-editing a course's full chapter/session outline."""
+    chapters: List[OutlineChapterEdit]

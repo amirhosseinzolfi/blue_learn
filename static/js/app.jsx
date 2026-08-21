@@ -1,5 +1,42 @@
 const { useState, useEffect, useRef } = React;
 
+// Groups a course's flat outline_items list into chapter->sessions form for the outline editor
+function buildOutlineChaptersFromCourse(course) {
+    const chapters = [];
+    const chapterMap = {};
+    (course.items || []).slice().sort((a, b) => a.order - b.order).forEach(item => {
+        const key = item.chapter_id || item.chapter || 'بدون فصل';
+        if (!chapterMap[key]) {
+            chapterMap[key] = { chapter_id: item.chapter_id || key, title: item.chapter || 'بدون فصل', description: '', sessions: [] };
+            chapters.push(chapterMap[key]);
+        }
+        chapterMap[key].sessions.push({
+            id: item.id,
+            session_id: item.session_id || '',
+            title: item.title,
+            description: item.description || '',
+            learning_objectives: item.learning_objectives || [],
+            key_concepts: item.key_concepts || []
+        });
+    });
+    return chapters;
+}
+
+function emptyCourseCreateForm() {
+    return {
+        title: '', short_title: '', course_description: '', level: '', total_estimated_hours: '',
+        course_goal: '', target_user_summary: '', learning_outcomes: [], prerequisites: [],
+        color: 'purple', cover_image: null, preview_image: null
+    };
+}
+
+function emptyCourseOutline() {
+    return [{
+        chapter_id: `ch_${Date.now()}`, title: '', description: '',
+        sessions: [{ id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [] }]
+    }];
+}
+
 function App() {
     // ── State ──────────────────────────────────────────────────────────────
     const [token, setToken] = useState(() => localStorage.getItem('token') || null);
@@ -35,7 +72,15 @@ function App() {
     const [pendingCourseData, setPendingCourseData] = useState(null);
     const [isCourseSettingsModalOpen, setIsCourseSettingsModalOpen] = useState(false);
     const [editingCourse, setEditingCourse] = useState(null);
-    const [courseSettingsForm, setCourseSettingsForm] = useState({ title: '', color: 'purple', cover_image: null, preview_image: null });
+    const [courseSettingsForm, setCourseSettingsForm] = useState({
+        title: '', short_title: '', course_description: '', level: '', total_estimated_hours: '',
+        course_goal: '', target_user_summary: '', learning_outcomes: [], prerequisites: [],
+        color: 'purple', cover_image: null, preview_image: null
+    });
+    const [courseOutlineForm, setCourseOutlineForm] = useState([]);
+    const [isCourseCreateModalOpen, setIsCourseCreateModalOpen] = useState(false);
+    const [courseCreateForm, setCourseCreateForm] = useState(emptyCourseCreateForm());
+    const [courseCreateOutlineForm, setCourseCreateOutlineForm] = useState(emptyCourseOutline());
     const [microSettings, setMicroSettings] = useState(() => { const s = localStorage.getItem('micro_settings'); return s ? JSON.parse(s) : { courseIds: [], countPerCourse: 1 }; });
     const [isMicroSettingsOpen, setIsMicroSettingsOpen] = useState(false);
     const [isDailyLoading, setIsDailyLoading] = useState(false);
@@ -104,6 +149,7 @@ function App() {
     const contentRef = useRef(null);
     const mainScrollRef = useRef(null);
     const coverImageInputRef = useRef(null);
+    const createCoverImageInputRef = useRef(null);
 
     // ── Custom hooks ───────────────────────────────────────────────────────
     const { sidebarRatio, isDragging, startDrag } = useSidebarDrag(contentRef);
@@ -369,22 +415,95 @@ function App() {
         }
     };
 
-    const openEditCourse = (course) => {
-        setEditingCourse(course);
-        setCourseSettingsForm({ title: course.title, color: course.color || 'purple', cover_image: null, preview_image: course.cover_image });
-        setIsCourseSettingsModalOpen(true);
+    const openEditCourse = async (course) => {
         setActiveMenu(null);
+        // Fetch full course detail (course card/list data may lack items) so the outline editor has everything
+        let full = course;
+        try { full = await api.fetchCourse(course.id); } catch (e) { console.error(e); }
+        setEditingCourse(full);
+        setCourseSettingsForm({
+            title: full.title || '',
+            short_title: full.short_title || '',
+            course_description: full.course_description || full.description || '',
+            level: full.level || '',
+            total_estimated_hours: full.total_estimated_hours ?? full.hours ?? '',
+            course_goal: full.course_goal || '',
+            target_user_summary: full.target_user_summary || '',
+            learning_outcomes: full.learning_outcomes || [],
+            prerequisites: full.prerequisites || [],
+            color: full.color || 'purple',
+            cover_image: null,
+            preview_image: full.cover_image
+        });
+        setCourseOutlineForm(buildOutlineChaptersFromCourse(full));
+        setIsCourseSettingsModalOpen(true);
     };
 
     const saveCourseSettings = async (e) => {
         e.preventDefault(); if (!editingCourse) return; setLoading(true);
         try {
-            await api.patchCourse(editingCourse.id, { title: courseSettingsForm.title, color: courseSettingsForm.color });
+            await api.patchCourse(editingCourse.id, {
+                title: courseSettingsForm.title,
+                short_title: courseSettingsForm.short_title,
+                course_description: courseSettingsForm.course_description,
+                level: courseSettingsForm.level,
+                total_estimated_hours: courseSettingsForm.total_estimated_hours === '' ? 0 : courseSettingsForm.total_estimated_hours,
+                course_goal: courseSettingsForm.course_goal,
+                target_user_summary: courseSettingsForm.target_user_summary,
+                learning_outcomes: courseSettingsForm.learning_outcomes,
+                prerequisites: courseSettingsForm.prerequisites,
+                color: courseSettingsForm.color
+            });
+            await api.updateCourseOutline(editingCourse.id, { chapters: courseOutlineForm });
             if (courseSettingsForm.cover_image) await api.uploadCover(editingCourse.id, courseSettingsForm.cover_image);
             fetchCourses();
             if (selectedCourse?.id === editingCourse.id) { const c = await api.fetchCourse(editingCourse.id); setSelectedCourse(c); }
             setIsCourseSettingsModalOpen(false); setEditingCourse(null);
-        } catch (e) { console.error(e); } finally { setLoading(false); }
+            showToast('تغییرات دوره با موفقیت ذخیره شد.');
+        } catch (e) { console.error(e); showToast('خطا در ذخیره تغییرات دوره.', 'error'); } finally { setLoading(false); }
+    };
+
+    const openCourseCreateModal = () => {
+        setCourseCreateForm(emptyCourseCreateForm());
+        setCourseCreateOutlineForm(emptyCourseOutline());
+        setIsCourseCreateModalOpen(true);
+    };
+
+    const saveCourseCreate = async (e) => {
+        e.preventDefault(); setLoading(true);
+        try {
+            const payload = {
+                title: courseCreateForm.title,
+                short_title: courseCreateForm.short_title || courseCreateForm.title,
+                level: courseCreateForm.level || '',
+                total_estimated_hours: courseCreateForm.total_estimated_hours === '' ? 0 : courseCreateForm.total_estimated_hours,
+                target_user_summary: courseCreateForm.target_user_summary || '',
+                course_goal: courseCreateForm.course_goal || '',
+                course_description: courseCreateForm.course_description || '',
+                learning_outcomes: courseCreateForm.learning_outcomes || [],
+                prerequisites: courseCreateForm.prerequisites || [],
+                color: courseCreateForm.color,
+                chapters: courseCreateOutlineForm.map(ch => ({
+                    chapter_id: ch.chapter_id,
+                    title: ch.title,
+                    description: ch.description || '',
+                    sessions: ch.sessions.map(s => ({
+                        session_id: s.session_id || `s_${Date.now()}_${Math.round(Math.random() * 1000)}`,
+                        title: s.title,
+                        description: s.description || '',
+                        learning_objectives: s.learning_objectives || [],
+                        key_concepts: s.key_concepts || []
+                    }))
+                })),
+                generate_cover: false
+            };
+            const res = await api.post('/courses/', payload);
+            if (courseCreateForm.cover_image && res?.id) await api.uploadCover(res.id, courseCreateForm.cover_image);
+            await fetchCourses();
+            setIsCourseCreateModalOpen(false);
+            showToast('دوره جدید با موفقیت ایجاد شد.');
+            if (res?.id) await selectCourse(res.id);
+        } catch (e) { console.error(e); showToast('خطا در ایجاد دوره جدید.', 'error'); } finally { setLoading(false); }
     };
 
     const sendChatMessage = async () => {
@@ -564,7 +683,7 @@ function App() {
                 <div className="absolute bottom-[-10%] left-[-10%] w-[30rem] h-[30rem] bg-indigo-500/10 blur-[120px] rounded-full" />
             </div>
 
-            <Sidebar currentView={currentView} onNavigate={handleSidebarNavigate} openChatModal={openChatModal} onLogout={handleLogout} />
+            <Sidebar currentView={currentView} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
 
             <main ref={mainScrollRef} className="flex-1 h-screen overflow-y-auto p-4 md:p-8 relative">
                 <div className="max-w-6xl mx-auto pb-12">
@@ -663,8 +782,15 @@ function App() {
             )}
             {isCourseSettingsModalOpen && editingCourse && (
                 <CourseSettingsModal course={editingCourse} form={courseSettingsForm} setForm={setCourseSettingsForm}
+                    outlineChapters={courseOutlineForm} setOutlineChapters={setCourseOutlineForm}
                     onSave={saveCourseSettings} onClose={() => setIsCourseSettingsModalOpen(false)}
                     loading={loading} coverInputRef={coverImageInputRef} />
+            )}
+            {isCourseCreateModalOpen && (
+                <CourseCreateModal form={courseCreateForm} setForm={setCourseCreateForm}
+                    outlineChapters={courseCreateOutlineForm} setOutlineChapters={setCourseCreateOutlineForm}
+                    onSave={saveCourseCreate} onClose={() => setIsCourseCreateModalOpen(false)}
+                    loading={loading} coverInputRef={createCoverImageInputRef} />
             )}
         </div>
     );

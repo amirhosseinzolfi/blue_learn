@@ -2,7 +2,8 @@ const { useState, useRef } = React;
 const {
     Bot, X, Send, Loader2, CheckCircle,
     Sparkles, Minimize, Settings, Plus, Edit2,
-    Image, Palette, BarChart, Clock, BookOpen
+    Image, Palette, BarChart, Clock, BookOpen,
+    FileText, Layers, ChevronUp, ChevronDown, Trash2, Target, Users
 } = window.Icons;
 
 // ─── Blue AI Course Generator Chat Modal ───────────────────────────────────
@@ -528,94 +529,368 @@ function CoachFullScreenModal({ messages, input, setInput, isLoading, onSend, on
 }
 
 // ─── Course Settings Modal ─────────────────────────────────────────────────
-function CourseSettingsModal({ course, form, setForm, onSave, onClose, loading, coverInputRef }) {
+
+const inputClass = "w-full bg-dark-lightest border border-purple-900/50 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all";
+const labelClass = "block text-sm font-medium text-slate-300 mb-2 flex items-center gap-2";
+
+// Free-text tag list editor used for learning outcomes, prerequisites, objectives, key concepts
+function TagListEditor({ items, onChange, placeholder }) {
+    const [draft, setDraft] = useState('');
+    const add = () => {
+        const v = draft.trim();
+        if (!v) return;
+        onChange([...(items || []), v]);
+        setDraft('');
+    };
+    const remove = (idx) => onChange(items.filter((_, i) => i !== idx));
+    return (
+        <div>
+            {(items && items.length > 0) && (
+                <div className="flex flex-wrap gap-2 mb-2">
+                    {items.map((item, idx) => (
+                        <span key={idx} className="flex items-center gap-1.5 bg-primary/10 border border-primary/20 text-slate-200 text-xs px-3 py-1.5 rounded-lg">
+                            {item}
+                            <button type="button" onClick={() => remove(idx)} className="text-slate-400 hover:text-red-400" title="حذف">
+                                <X size={12} />
+                            </button>
+                        </span>
+                    ))}
+                </div>
+            )}
+            <div className="flex gap-2">
+                <input
+                    type="text" value={draft} onChange={e => setDraft(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+                    placeholder={placeholder}
+                    className="flex-1 bg-dark-lightest border border-purple-900/50 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                />
+                <button type="button" onClick={add} className="px-3.5 py-2 rounded-xl bg-primary/15 text-primary hover:bg-primary/25 transition-all shrink-0" title="افزودن">
+                    <Plus size={16} />
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function CourseGeneralTab({ form, setForm }) {
+    const set = (patch) => setForm({ ...form, ...patch });
+    return (
+        <>
+            <div>
+                <label className={labelClass}>نام کامل دوره</label>
+                <input type="text" value={form.title} onChange={e => set({ title: e.target.value })} required className={inputClass} />
+            </div>
+            <div>
+                <label className={labelClass}>نام کوتاه</label>
+                <input type="text" value={form.short_title || ''} onChange={e => set({ short_title: e.target.value })} className={inputClass} placeholder="نام خلاصه برای نمایش در کارت‌ها" />
+            </div>
+            <div>
+                <label className={labelClass}><FileText size={16} /> توضیحات دوره</label>
+                <textarea value={form.course_description || ''} onChange={e => set({ course_description: e.target.value })} rows={3} className={`${inputClass} resize-none`} placeholder="دوره درباره چیست؟" />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+                <div>
+                    <label className={labelClass}><BarChart size={16} /> سطح دوره</label>
+                    <input type="text" value={form.level || ''} onChange={e => set({ level: e.target.value })} className={inputClass} placeholder="مقدماتی، متوسط، پیشرفته..." />
+                </div>
+                <div>
+                    <label className={labelClass}><Clock size={16} /> زمان تخمینی (ساعت)</label>
+                    <input type="number" min="0" value={form.total_estimated_hours ?? ''} onChange={e => { const v = parseInt(e.target.value); set({ total_estimated_hours: isNaN(v) ? '' : v }); }} className={inputClass} />
+                </div>
+            </div>
+            <div>
+                <label className={labelClass}><Target size={16} /> هدف دوره</label>
+                <textarea value={form.course_goal || ''} onChange={e => set({ course_goal: e.target.value })} rows={2} className={`${inputClass} resize-none`} placeholder="فراگیر پس از این دوره به چه چیزی می‌رسد؟" />
+            </div>
+            <div>
+                <label className={labelClass}><Users size={16} /> مخاطب هدف</label>
+                <textarea value={form.target_user_summary || ''} onChange={e => set({ target_user_summary: e.target.value })} rows={2} className={`${inputClass} resize-none`} placeholder="این دوره برای چه کسانی مناسب است؟" />
+            </div>
+            <div>
+                <label className={labelClass}>دستاوردهای یادگیری</label>
+                <TagListEditor items={form.learning_outcomes || []} onChange={v => set({ learning_outcomes: v })} placeholder="یک دستاورد بنویسید و Enter بزنید..." />
+            </div>
+            <div>
+                <label className={labelClass}>پیش‌نیازها</label>
+                <TagListEditor items={form.prerequisites || []} onChange={v => set({ prerequisites: v })} placeholder="یک پیش‌نیاز بنویسید و Enter بزنید..." />
+            </div>
+        </>
+    );
+}
+
+function CourseAppearanceTab({ form, setForm, coverInputRef }) {
+    return (
+        <>
+            <div>
+                <label className={labelClass}><Palette size={16} /> رنگ اصلی دوره</label>
+                <div className="flex flex-wrap gap-3">
+                    {COURSE_COLORS.map(color => (
+                        <button
+                            key={color.name} type="button"
+                            onClick={() => setForm({ ...form, color: color.name })}
+                            className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${form.color === color.name ? 'ring-2 ring-offset-2 ring-offset-dark-lighter scale-110 shadow-lg' : 'hover:scale-105 opacity-70 hover:opacity-100'}`}
+                            style={{ backgroundColor: color.hex, '--tw-ring-color': color.hex }}
+                            title={color.label}
+                        >
+                            {form.color === color.name && <CheckCircle size={20} className="text-white drop-shadow-md" />}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            <div>
+                <label className={labelClass}><Image size={16} /> تصویر کاور</label>
+                <div className="flex items-center gap-4">
+                    {form.preview_image ? (
+                        <div className="w-24 h-24 rounded-xl overflow-hidden relative border border-purple-900/30 group shrink-0">
+                            <img src={form.preview_image} alt="Preview" className="w-full h-full object-cover" />
+                            <div className="absolute inset-0 bg-dark/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer" onClick={() => coverInputRef.current?.click()}>
+                                <Edit2 size={20} className="text-white" />
+                            </div>
+                        </div>
+                    ) : (
+                        <button type="button" onClick={() => coverInputRef.current?.click()} className="w-24 h-24 shrink-0 rounded-xl border-2 border-dashed border-purple-900/50 flex flex-col items-center justify-center text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-primary/5 transition-all">
+                            <Plus size={24} />
+                            <span className="text-xs mt-1">انتخاب</span>
+                        </button>
+                    )}
+                    <div className="flex-1">
+                        <input
+                            type="file" ref={coverInputRef} accept="image/*" className="hidden"
+                            onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) setForm({ ...form, cover_image: file, preview_image: URL.createObjectURL(file) });
+                            }}
+                        />
+                        <p className="text-xs text-slate-400 mb-2 leading-relaxed">یک تصویر زیبا برای کاور دوره خود انتخاب کنید.</p>
+                        {form.preview_image && (
+                            <button type="button" onClick={() => setForm({ ...form, cover_image: null, preview_image: null })} className="text-xs text-red-400 hover:text-red-300 transition-colors">حذف تصویر فعلی</button>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </>
+    );
+}
+
+// Single editable session row inside a chapter (title/description/objectives/concepts + reorder/delete)
+function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDown, isFirst, isLast, index }) {
+    const [expanded, setExpanded] = useState(false);
+    const set = (patch) => onChange({ ...session, ...patch });
+    return (
+        <div className="bg-dark border border-purple-900/20 rounded-xl overflow-hidden">
+            <div className="flex items-center gap-2 p-3">
+                <span className="text-[10px] font-mono text-slate-500 w-5 text-center shrink-0">{index + 1}</span>
+                <input
+                    type="text" value={session.title} onChange={e => set({ title: e.target.value })} required
+                    placeholder="عنوان جلسه"
+                    className="flex-1 bg-dark-lightest border border-purple-900/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all min-w-0"
+                />
+                <button type="button" onClick={() => setExpanded(e => !e)} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all" title={expanded ? 'بستن جزئیات' : 'ویرایش جزئیات'}>
+                    {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                </button>
+                <button type="button" onClick={onMoveUp} disabled={isFirst} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all disabled:opacity-20 disabled:hover:bg-transparent" title="جابجایی به بالا">
+                    <ChevronUp size={15} className="rotate-90" />
+                </button>
+                <button type="button" onClick={onMoveDown} disabled={isLast} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all disabled:opacity-20 disabled:hover:bg-transparent" title="جابجایی به پایین">
+                    <ChevronDown size={15} className="rotate-90" />
+                </button>
+                <button type="button" onClick={onRemove} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center transition-all" title="حذف جلسه">
+                    <Trash2 size={15} />
+                </button>
+            </div>
+            {expanded && (
+                <div className="px-3 pb-3 flex flex-col gap-3 border-t border-purple-900/10 pt-3">
+                    <div>
+                        <label className="block text-xs font-medium text-slate-400 mb-1.5">توضیحات جلسه</label>
+                        <textarea value={session.description || ''} onChange={e => set({ description: e.target.value })} rows={2} className="w-full bg-dark-lightest border border-purple-900/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all resize-none" />
+                    </div>
+                    <div>
+                        <label className="block text-xs font-medium text-slate-400 mb-1.5">اهداف یادگیری</label>
+                        <TagListEditor items={session.learning_objectives || []} onChange={v => set({ learning_objectives: v })} placeholder="یک هدف بنویسید و Enter بزنید..." />
+                    </div>
+                    <div>
+                        <label className="block text-xs font-medium text-slate-400 mb-1.5">مفاهیم کلیدی</label>
+                        <TagListEditor items={session.key_concepts || []} onChange={v => set({ key_concepts: v })} placeholder="یک مفهوم بنویسید و Enter بزنید..." />
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+// Single chapter block: title/description + its list of sessions
+function OutlineChapterEditor({ chapter, onChange, onRemove, onMoveUp, onMoveDown, isFirst, isLast, index }) {
+    const set = (patch) => onChange({ ...chapter, ...patch });
+
+    const updateSession = (idx, next) => {
+        const sessions = chapter.sessions.slice();
+        sessions[idx] = next;
+        set({ sessions });
+    };
+    const removeSession = (idx) => set({ sessions: chapter.sessions.filter((_, i) => i !== idx) });
+    const moveSession = (idx, dir) => {
+        const sessions = chapter.sessions.slice();
+        const target = idx + dir;
+        if (target < 0 || target >= sessions.length) return;
+        [sessions[idx], sessions[target]] = [sessions[target], sessions[idx]];
+        set({ sessions });
+    };
+    const addSession = () => set({
+        sessions: [...chapter.sessions, { id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [] }]
+    });
+
+    return (
+        <div className="bg-dark-lightest/40 border border-purple-900/25 rounded-2xl overflow-hidden">
+            <div className="flex items-center gap-2 p-4 bg-dark-lightest/40">
+                <span className="text-xs font-mono text-primary/70 shrink-0">فصل {index + 1}</span>
+                <input
+                    type="text" value={chapter.title} onChange={e => set({ title: e.target.value })} required
+                    placeholder="عنوان فصل"
+                    className="flex-1 bg-dark border border-purple-900/40 rounded-lg px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all min-w-0"
+                />
+                <button type="button" onClick={onMoveUp} disabled={isFirst} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all disabled:opacity-20 disabled:hover:bg-transparent" title="جابجایی به بالا">
+                    <ChevronUp size={16} />
+                </button>
+                <button type="button" onClick={onMoveDown} disabled={isLast} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all disabled:opacity-20 disabled:hover:bg-transparent" title="جابجایی به پایین">
+                    <ChevronDown size={16} />
+                </button>
+                <button type="button" onClick={onRemove} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center transition-all" title="حذف فصل">
+                    <Trash2 size={16} />
+                </button>
+            </div>
+            <div className="p-4 pt-3 flex flex-col gap-2.5">
+                {chapter.sessions.map((session, idx) => (
+                    <OutlineSessionEditor
+                        key={session.id ?? session.session_id ?? idx}
+                        session={session} index={idx}
+                        onChange={next => updateSession(idx, next)}
+                        onRemove={() => removeSession(idx)}
+                        onMoveUp={() => moveSession(idx, -1)}
+                        onMoveDown={() => moveSession(idx, 1)}
+                        isFirst={idx === 0} isLast={idx === chapter.sessions.length - 1}
+                    />
+                ))}
+                <button type="button" onClick={addSession} className="flex items-center justify-center gap-1.5 text-xs font-medium text-primary/80 hover:text-primary py-2.5 rounded-xl border border-dashed border-primary/25 hover:border-primary/50 hover:bg-primary/5 transition-all mt-1">
+                    <Plus size={14} /> افزودن جلسه
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function CourseOutlineTab({ chapters, setChapters }) {
+    const updateChapter = (idx, next) => {
+        const list = chapters.slice();
+        list[idx] = next;
+        setChapters(list);
+    };
+    const removeChapter = (idx) => {
+        if (chapters.length <= 1) return;
+        setChapters(chapters.filter((_, i) => i !== idx));
+    };
+    const moveChapter = (idx, dir) => {
+        const list = chapters.slice();
+        const target = idx + dir;
+        if (target < 0 || target >= list.length) return;
+        [list[idx], list[target]] = [list[target], list[idx]];
+        setChapters(list);
+    };
+    const addChapter = () => setChapters([...chapters, {
+        chapter_id: `ch_${Date.now()}`, title: '', description: '',
+        sessions: [{ id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [] }]
+    }]);
+
+    return (
+        <div className="flex flex-col gap-4">
+            <p className="text-xs text-slate-400 leading-relaxed -mt-1">
+                فصل‌ها و جلسات دوره را ویرایش کنید. جلساتی که قبلاً تکمیل یا تولید شده‌اند، پیشرفت و محتوای خود را حفظ می‌کنند.
+            </p>
+            {chapters.map((chapter, idx) => (
+                <OutlineChapterEditor
+                    key={chapter.chapter_id ?? idx} chapter={chapter} index={idx}
+                    onChange={next => updateChapter(idx, next)}
+                    onRemove={() => removeChapter(idx)}
+                    onMoveUp={() => moveChapter(idx, -1)}
+                    onMoveDown={() => moveChapter(idx, 1)}
+                    isFirst={idx === 0} isLast={idx === chapters.length - 1}
+                />
+            ))}
+            <button type="button" onClick={addChapter} className="flex items-center justify-center gap-1.5 text-sm font-medium text-primary/80 hover:text-primary py-3 rounded-xl border border-dashed border-primary/25 hover:border-primary/50 hover:bg-primary/5 transition-all">
+                <Plus size={16} /> افزودن فصل جدید
+            </button>
+        </div>
+    );
+}
+
+const COURSE_FORM_TABS = [
+    ['general', 'اطلاعات عمومی', FileText],
+    ['outline', 'سرفصل‌ها', Layers],
+    ['appearance', 'ظاهر دوره', Palette],
+];
+
+// Shared tabbed body for both editing an existing course and manually creating a new one
+function CourseFormModal({ headerIcon: HeaderIcon, headerTitle, defaultTab, submitLabel, form, setForm, outlineChapters, setOutlineChapters, onSave, onClose, loading, coverInputRef }) {
+    const [tab, setTab] = useState(defaultTab);
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark/80 backdrop-blur-md p-4" onClick={onClose}>
-            <div className="bg-dark-lighter w-full max-w-xl rounded-[2rem] border border-purple-900/30 overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
-                <div className="p-6 border-b border-purple-900/30 flex justify-between items-center bg-dark-lightest/50">
+            <div className="bg-dark-lighter w-full max-w-3xl h-full max-h-[88vh] rounded-[2rem] border border-purple-900/30 overflow-hidden shadow-2xl flex flex-col" onClick={e => e.stopPropagation()}>
+                <div className="p-6 border-b border-purple-900/30 flex justify-between items-center bg-dark-lightest/50 shrink-0">
                     <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                        <Settings size={20} className="text-primary" /> تنظیمات دوره
+                        <HeaderIcon size={20} className="text-primary" /> {headerTitle}
                     </h3>
-                    <button onClick={onClose} className="text-slate-400 hover:text-white p-2 rounded-full hover:bg-white/5 transition-colors">
+                    <button onClick={onClose} className="text-slate-400 hover:text-white p-2 rounded-full hover:bg-white/5 transition-colors" title="بستن">
                         <X size={20} />
                     </button>
                 </div>
 
-                <form onSubmit={onSave} className="p-6 flex flex-col gap-6">
-                    {/* Title */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-300 mb-2">نام دوره</label>
-                        <input
-                            type="text" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required
-                            className="w-full bg-dark-lightest border border-purple-900/50 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                        />
+                <div className="flex gap-1 px-6 pt-3 border-b border-purple-900/20 shrink-0 overflow-x-auto">
+                    {COURSE_FORM_TABS.map(([key, label, Icon]) => (
+                        <button
+                            key={key} type="button" onClick={() => setTab(key)}
+                            className={`flex items-center gap-1.5 px-4 py-2.5 rounded-t-xl text-sm font-medium border-b-2 whitespace-nowrap transition-all ${tab === key ? 'text-primary border-primary bg-primary/5' : 'text-slate-400 border-transparent hover:text-slate-200'}`}
+                        >
+                            <Icon size={15} /> {label}
+                        </button>
+                    ))}
+                </div>
+
+                <form onSubmit={onSave} className="flex-1 overflow-y-auto flex flex-col min-h-0">
+                    <div className="p-6 flex flex-col gap-6 flex-1">
+                        {tab === 'general' && <CourseGeneralTab form={form} setForm={setForm} />}
+                        {tab === 'outline' && <CourseOutlineTab chapters={outlineChapters} setChapters={setOutlineChapters} />}
+                        {tab === 'appearance' && <CourseAppearanceTab form={form} setForm={setForm} coverInputRef={coverInputRef} />}
                     </div>
 
-                    {/* Color */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-300 mb-3 flex items-center gap-2">
-                            <Palette size={16} /> رنگ اصلی دوره
-                        </label>
-                        <div className="flex flex-wrap gap-3">
-                            {COURSE_COLORS.map(color => (
-                                <button
-                                    key={color.name} type="button"
-                                    onClick={() => setForm({ ...form, color: color.name })}
-                                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${form.color === color.name ? 'ring-2 ring-offset-2 ring-offset-dark-lighter scale-110 shadow-lg' : 'hover:scale-105 opacity-70 hover:opacity-100'}`}
-                                    style={{ backgroundColor: color.hex, '--tw-ring-color': color.hex }}
-                                    title={color.label}
-                                >
-                                    {form.color === color.name && <CheckCircle size={20} className="text-white drop-shadow-md" />}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Cover image */}
-                    <div>
-                        <label className="block text-sm font-medium text-slate-300 mb-3 flex items-center gap-2">
-                            <Image size={16} /> تصویر کاور
-                        </label>
-                        <div className="flex items-center gap-4">
-                            {form.preview_image ? (
-                                <div className="w-24 h-24 rounded-xl overflow-hidden relative border border-purple-900/30 group shrink-0">
-                                    <img src={form.preview_image} alt="Preview" className="w-full h-full object-cover" />
-                                    <div className="absolute inset-0 bg-dark/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer" onClick={() => coverInputRef.current?.click()}>
-                                        <Edit2 size={20} className="text-white" />
-                                    </div>
-                                </div>
-                            ) : (
-                                <button type="button" onClick={() => coverInputRef.current?.click()} className="w-24 h-24 shrink-0 rounded-xl border-2 border-dashed border-purple-900/50 flex flex-col items-center justify-center text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-primary/5 transition-all">
-                                    <Plus size={24} />
-                                    <span className="text-xs mt-1">انتخاب</span>
-                                </button>
-                            )}
-                            <div className="flex-1">
-                                <input
-                                    type="file" ref={coverInputRef} accept="image/*" className="hidden"
-                                    onChange={(e) => {
-                                        const file = e.target.files?.[0];
-                                        if (file) setForm({ ...form, cover_image: file, preview_image: URL.createObjectURL(file) });
-                                    }}
-                                />
-                                <p className="text-xs text-slate-400 mb-2 leading-relaxed">یک تصویر زیبا برای کاور دوره خود انتخاب کنید.</p>
-                                {form.preview_image && (
-                                    <button type="button" onClick={() => setForm({ ...form, cover_image: null, preview_image: null })} className="text-xs text-red-400 hover:text-red-300 transition-colors">حذف تصویر فعلی</button>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Actions */}
-                    <div className="flex justify-end gap-3 mt-2 pt-6 border-t border-purple-900/30">
+                    <div className="flex justify-end gap-3 p-6 pt-4 border-t border-purple-900/30 shrink-0 bg-dark-lightest/30">
                         <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-xl text-slate-300 hover:bg-white/5 transition-colors font-medium">انصراف</button>
                         <button type="submit" disabled={loading} className="bg-gradient-to-r from-primary to-indigo-600 hover:brightness-110 text-white px-6 py-2.5 rounded-xl flex items-center gap-2 font-bold shadow-[0_0_20px_rgba(168,85,247,0.3)] transition-all disabled:opacity-50">
                             {loading ? <Loader2 size={18} className="animate-spin" /> : <CheckCircle size={18} />}
-                            ذخیره تغییرات
+                            {submitLabel}
                         </button>
                     </div>
                 </form>
             </div>
         </div>
+    );
+}
+
+function CourseSettingsModal({ course, form, setForm, outlineChapters, setOutlineChapters, onSave, onClose, loading, coverInputRef }) {
+    return (
+        <CourseFormModal
+            headerIcon={Settings} headerTitle="ویرایش دوره" defaultTab="appearance" submitLabel="ذخیره تغییرات"
+            form={form} setForm={setForm} outlineChapters={outlineChapters} setOutlineChapters={setOutlineChapters}
+            onSave={onSave} onClose={onClose} loading={loading} coverInputRef={coverInputRef}
+        />
+    );
+}
+
+function CourseCreateModal({ form, setForm, outlineChapters, setOutlineChapters, onSave, onClose, loading, coverInputRef }) {
+    return (
+        <CourseFormModal
+            headerIcon={Plus} headerTitle="ایجاد دوره جدید" defaultTab="general" submitLabel="ایجاد دوره"
+            form={form} setForm={setForm} outlineChapters={outlineChapters} setOutlineChapters={setOutlineChapters}
+            onSave={onSave} onClose={onClose} loading={loading} coverInputRef={coverInputRef}
+        />
     );
 }
