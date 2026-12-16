@@ -1,7 +1,7 @@
 const {
     BarChart, Clock, CheckCircle, Trophy, Zap, Bot,
     BookOpen, User, Sparkles, RefreshCw, Loader2,
-    Play, ChevronLeft, X, MoreVertical, Settings
+    Play, ChevronLeft, X, MoreVertical, Settings, Target
 } = window.Icons;
 
 const Chart = window.ReactApexChart;
@@ -238,6 +238,7 @@ const ALL_WIDGETS = [
     { id: 'insights', label: 'تحلیل هوشمند دانش (بینش‌ها)', defaultCol: 'main' },
     { id: 'knowledge_nodes', label: 'نقشه کهکشانی مفاهیم و ارتباطات', defaultCol: 'main' },
     { id: 'learning_style', label: 'سبک یادگیری شخصی', defaultCol: 'main' },
+    { id: 'quizzes', label: 'نتایج آزمون‌های جلسات', defaultCol: 'side' },
     { id: 'cognitive', label: 'پروفایل شناختی و هوشمند کاربر', defaultCol: 'side' },
     { id: 'strengths', label: 'نقاط قوت و علایق', defaultCol: 'side' },
     { id: 'recommendations', label: 'مسیر یادگیری پیشنهادی', defaultCol: 'side' },
@@ -305,12 +306,15 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
     const totalMins = activityData.reduce((s, d) => s + d.minutes, 0);
     const avgMins = activeDays > 0 ? Math.round(totalMins / activeDays) : 0;
 
+    const quizStats = stats.quiz_stats || { total_attempts: 0, unique_sessions_tested: 0, average_score: null, best_score: null, passed_count: 0, recent_attempts: [] };
+
     const statCards = [
         { label: 'زمان کل مطالعه', value: formatTime(stats.total_study_time), icon: Clock, classes: 'bg-purple-500/10 border-purple-500/20 text-purple-500', glow: 'bg-purple-500/10' },
         { label: 'جلسات تکمیل شده', value: `${stats.total_completed_sessions} از ${stats.total_sessions}`, icon: CheckCircle, classes: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500', glow: 'bg-emerald-500/10' },
         { label: 'دوره‌های تمام‌شده', value: `${stats.completed_courses} از ${stats.total_courses}`, icon: Trophy, classes: 'bg-amber-500/10 border-amber-500/20 text-amber-500', glow: 'bg-amber-500/10' },
         { label: 'تسلط کلی', value: `${stats.total_sessions ? Math.round((stats.total_completed_sessions / stats.total_sessions) * 100) : 0}%`, icon: Zap, classes: 'bg-blue-500/10 border-blue-500/20 text-blue-500', glow: 'bg-blue-500/10' },
         { label: 'میانگین مطالعه روزانه', value: avgMins > 0 ? `${avgMins} دقیقه` : '—', icon: BarChart, classes: 'bg-rose-500/10 border-rose-500/20 text-rose-500', glow: 'bg-rose-500/10' },
+        { label: 'میانگین نمرات آزمون', value: quizStats.average_score !== null && quizStats.average_score !== undefined ? `${Math.round(quizStats.average_score)}%` : '—', icon: Target, classes: 'bg-cyan-500/10 border-cyan-500/20 text-cyan-400', glow: 'bg-cyan-500/10' },
     ];
 
     const badges = [
@@ -333,14 +337,14 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
     // Layout configuration
     const defaultLayout = {
         main: ['chart', 'insights', 'knowledge_nodes', 'learning_style'],
-        side: ['cognitive', 'strengths', 'recommendations', 'recent', 'badges']
+        side: ['quizzes', 'cognitive', 'strengths', 'recommendations', 'recent', 'badges']
     };
     const [layout, setLayout] = useState(() => {
         try {
             const savedStr = localStorage.getItem('progressLayoutV4');
             if (savedStr) {
                 const saved = JSON.parse(savedStr);
-                const allNew = ['knowledge_nodes','user_info','cognitive','strengths','recommendations','learning_style'];
+                const allNew = ['knowledge_nodes','user_info','quizzes','cognitive','strengths','recommendations','learning_style'];
                 allNew.forEach(w => {
                     if (!saved.main.includes(w) && !saved.side.includes(w)) {
                         if (['knowledge_nodes','learning_style'].includes(w)) saved.main.push(w);
@@ -360,9 +364,15 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
     const [statOrder, setStatOrder] = useState(() => {
         try {
             const saved = localStorage.getItem('progressStatOrderV3');
-            if (saved) return JSON.parse(saved);
+            if (saved) {
+                const parsed = JSON.parse(saved).filter(idx => idx >= 0 && idx < 6);
+                for (let i = 0; i < 6; i++) {
+                    if (!parsed.includes(i)) parsed.push(i);
+                }
+                return parsed;
+            }
         } catch(e) {}
-        return [0, 1, 2, 3, 4];
+        return [0, 1, 2, 3, 4, 5];
     });
 
     useEffect(() => {
@@ -1109,6 +1119,83 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
                     </div>
                 );
             }
+            case 'quizzes': {
+                const attempts = quizStats.recent_attempts || [];
+                return (
+                    <div className="bg-dark-lighter border border-cyan-500/20 rounded-[2.5rem] p-7 shadow-2xl relative overflow-hidden h-full">
+                        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-cyan-500 via-primary to-indigo-500" />
+                        <div className="flex items-center justify-between gap-2 mb-5">
+                            <h3 className="text-lg font-bold text-white flex items-center gap-3">
+                                <Target size={20} className="text-cyan-400" /> نتایج آزمون‌های جلسات
+                            </h3>
+                            {quizStats.total_attempts > 0 && (
+                                <span className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
+                                    {quizStats.total_attempts} آزمون
+                                </span>
+                            )}
+                        </div>
+
+                        {quizStats.total_attempts === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-8 text-center opacity-60">
+                                <Target size={36} className="mb-3 text-cyan-400" />
+                                <p className="text-xs text-slate-300 font-semibold">هنوز در هیچ آزمونی شرکت نکرده‌اید</p>
+                                <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+                                    در پایان هر جلسه روی دکمه «آزمون تستی جلسه» کلیک کنید تا نمره شما اینجا ثبت و در پروفایل شناختی اعمال شود.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="space-y-4">
+                                {/* Quick summary */}
+                                <div className="grid grid-cols-3 gap-2">
+                                    <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/[0.05] text-center">
+                                        <p className="text-[10px] text-slate-400 mb-1">میانگین</p>
+                                        <p className="text-sm font-black text-cyan-400">{Math.round(quizStats.average_score)}%</p>
+                                    </div>
+                                    <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/[0.05] text-center">
+                                        <p className="text-[10px] text-slate-400 mb-1">بهترین نمره</p>
+                                        <p className="text-sm font-black text-emerald-400">{Math.round(quizStats.best_score)}%</p>
+                                    </div>
+                                    <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/[0.05] text-center">
+                                        <p className="text-[10px] text-slate-400 mb-1">قبولی (≥۷۰٪)</p>
+                                        <p className="text-sm font-black text-purple-300">{quizStats.passed_count} از {quizStats.total_attempts}</p>
+                                    </div>
+                                </div>
+
+                                {/* Recent attempts list */}
+                                <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
+                                    {attempts.slice(0, 8).map((a) => {
+                                        const badgeCls = a.score_percent >= 70
+                                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
+                                            : a.score_percent >= 40
+                                                ? 'bg-amber-500/15 text-amber-300 border-amber-500/25'
+                                                : 'bg-rose-500/15 text-rose-300 border-rose-500/25';
+                                        return (
+                                            <button
+                                                key={a.id}
+                                                type="button"
+                                                onClick={() => onSessionClick && onSessionClick({ course_id: a.course_id, item_id: a.item_id })}
+                                                className="w-full text-right p-3.5 rounded-2xl bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.04] hover:border-cyan-500/25 transition-all flex items-center justify-between gap-3 group"
+                                            >
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-xs font-bold text-slate-100 group-hover:text-cyan-300 truncate transition-colors">
+                                                        {a.session_title}
+                                                    </p>
+                                                    <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                                                        {a.course_title} • {a.correct_count}/{a.total_questions} صحیح
+                                                    </p>
+                                                </div>
+                                                <span className={`text-xs font-black px-2.5 py-1 rounded-xl border shrink-0 ${badgeCls}`}>
+                                                    {Math.round(a.score_percent)}%
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            }
             default:
                 return null;
         }
@@ -1207,9 +1294,10 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
             </div>
 
             {/* Stat cards */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 {statOrder.map((statIndex, i) => {
                     const stat = statCards[statIndex];
+                    if (!stat) return null;
                     return (
                         <div 
                             key={stat.label}

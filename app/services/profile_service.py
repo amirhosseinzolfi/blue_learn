@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app import models, database
 from app.logger import logger
 from app.services import agent_service, vector_service
+from app.services.settings_service import resolve_user_ai_config
 
 def run_profiling_background_task(user_id: int):
     """
@@ -23,9 +24,9 @@ def run_profiling_background_task(user_id: int):
             db.commit()
             db.refresh(user_profile)
 
-        _us = db.query(models.UserSettings).filter(models.UserSettings.user_id == user_id).first()
-        user_api_key = _us.gemini_api_key if _us else None
-        user_knowledge_model = _us.knowledge_model if _us else None
+        ai_cfg = resolve_user_ai_config(db, user_id)
+        user_api_key = ai_cfg["api_key"]
+        user_knowledge_model = ai_cfg["knowledge_model"]
             
         if not user_profile.cognitive_profile:
             logger.log_info("No CognitiveProfile found. Creating default empty profile...")
@@ -323,6 +324,32 @@ def rebuild_user_cognitive_profile(db: Session, user_id: int) -> dict:
             )
         logs_str = "\n".join(logs_info) if logs_info else "لاگ رویداد آموزشی یافت نشد."
 
+        # Aggregate quiz attempts for this user
+        all_quizzes = (
+            db.query(models.QuizAttempt)
+            .filter(models.QuizAttempt.user_id == user_id)
+            .order_by(models.QuizAttempt.id.asc())
+            .all()
+        )
+        course_title_lookup = {c.id: c.title for c in all_courses}
+        item_title_lookup = {it.id: it.title for c in all_courses for it in c.items}
+        quizzes_info = []
+        for q in all_quizzes:
+            try:
+                strong_c = json.loads(q.strong_concepts_json) if q.strong_concepts_json else []
+            except Exception:
+                strong_c = []
+            try:
+                weak_c = json.loads(q.weak_concepts_json) if q.weak_concepts_json else []
+            except Exception:
+                weak_c = []
+            quizzes_info.append(
+                f"- آزمون جلسه '{item_title_lookup.get(q.item_id, 'نامشخص')}' در دوره '{course_title_lookup.get(q.course_id, 'نامشخص')}': "
+                f"نمره {q.score_percent}% ({q.correct_count}/{q.total_questions}) | "
+                f"مفاهیم مسلط: {strong_c} | مفاهیم ضعیف: {weak_c}"
+            )
+        quizzes_str = "\n".join(quizzes_info) if quizzes_info else "هیچ آزمونی ثبت نشده است."
+
         # Build complete context block for profiler
         profile_str = (
             f"نام: {user_profile.name or 'کاربر'}, سن: {user_profile.age or 'نامشخص'}, "
@@ -340,6 +367,9 @@ def rebuild_user_cognitive_profile(db: Session, user_id: int) -> dict:
 
 === وضعیت سرفصل‌ها و جلسات تکمیل‌شده (Completed Outline Items) ===
 {sessions_str}
+
+=== نتایج آزمون‌های پایان جلسه (Session Quiz Results) ===
+{quizzes_str}
 
 === گفتگوها با مربی هوشمند (Smart Coach Chats) ===
 {chats_str}
@@ -363,9 +393,9 @@ def rebuild_user_cognitive_profile(db: Session, user_id: int) -> dict:
         logger.log_info("=" * 70)
 
         # 6. Execute AI cognitive analysis
-        _us2 = db.query(models.UserSettings).filter(models.UserSettings.user_id == user_id).first()
-        _rebuild_api_key = _us2.gemini_api_key if _us2 else None
-        _rebuild_knowledge_model = _us2.knowledge_model if _us2 else None
+        ai_cfg2 = resolve_user_ai_config(db, user_id)
+        _rebuild_api_key = ai_cfg2["api_key"]
+        _rebuild_knowledge_model = ai_cfg2["knowledge_model"]
         updated_data = agent_service.run_cognitive_profiler(profile_str, current_state_str, super_history_str, api_key=_rebuild_api_key, knowledge_model=_rebuild_knowledge_model)
 
         if not updated_data:
@@ -427,10 +457,10 @@ async def nightly_profile_updater():
     import datetime
     try:
         import zoneinfo
-    except ImportError:
-        from backports import zoneinfo  # Fallback for old python versions if any, though python 3.9+ has it.
-        
-    tehran_tz = zoneinfo.ZoneInfo("Asia/Tehran")
+        tehran_tz = zoneinfo.ZoneInfo("Asia/Tehran")
+    except Exception:
+        # Windows often lacks the tzdata package; Iran Standard Time is fixed UTC+03:30.
+        tehran_tz = datetime.timezone(datetime.timedelta(hours=3, minutes=30), name="Asia/Tehran")
     logger.log_info("Nightly profile updater background scheduler started.")
     
     while True:

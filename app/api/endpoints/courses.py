@@ -9,6 +9,7 @@ from app.logger import logger
 from app.schemas import CourseCreate, CourseOut, CourseUpdate, CourseOutlineUpdate
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
+from app.services.settings_service import resolve_user_ai_config
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -75,14 +76,13 @@ def create_course(
     if course.generate_cover:
         logger.log_info(f"Requesting AI image generation for course cover: {db_course.title}")
         try:
-            _us = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
-            _api_key = _us.gemini_api_key if _us else None
+            ai_cfg = resolve_user_ai_config(db, current_user.id)
             outline_context = "\n".join([f"- {ch.title}: " + ", ".join([s.title for s in ch.sessions]) for ch in course.chapters])
             context_text = f"Description: {course.course_description or ''}\nOutline:\n{outline_context}"
             
-            visual_prompt = agent_service.generate_prompt_for_image(db_course.title, context_text, api_key=_api_key, content_model=_us.content_model if _us else None)
+            visual_prompt = agent_service.generate_prompt_for_image(db_course.title, context_text, api_key=ai_cfg["api_key"], content_model=ai_cfg["content_model"])
             
-            img_bytes = agent_service.generate_image_cover(visual_prompt, api_key=(_us.image_api_key or _api_key) if _us else _api_key, image_model=_us.image_model if _us else None)
+            img_bytes = agent_service.generate_image_cover(visual_prompt, api_key=ai_cfg["image_api_key"], image_model=ai_cfg["image_model"])
             if img_bytes:
                 os.makedirs("static/images/covers", exist_ok=True)
                 file_path = f"static/images/covers/{db_course.id}.jpg"
@@ -468,6 +468,8 @@ def delete_course(
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
     
+    db.query(models.QuizAttempt).filter(models.QuizAttempt.course_id == course_id).delete()
+    db.query(models.SessionQuiz).filter(models.SessionQuiz.course_id == course_id).delete()
     db.query(models.OutlineItem).filter(models.OutlineItem.course_id == course_id).delete()
     db.delete(course)
     db.commit()
@@ -528,18 +530,12 @@ def generate_random_micro(
     except Exception:
         prerequisites = []
 
-    user_settings = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
-    user_info = ""
-    user_api_key = None
-    user_content_model = None
-    user_image_model = None
-    user_image_api_key = None
-    if user_settings:
-        user_info = f"Name: {user_settings.name or 'N/A'}\nAge: {user_settings.age or 'N/A'}\nEducation: {user_settings.education or 'N/A'}\nExperience: {user_settings.background_experience or 'N/A'}\nAdditional Info: {user_settings.additional_info or 'N/A'}"
-        user_api_key = user_settings.gemini_api_key
-        user_content_model = user_settings.content_model
-        user_image_model = user_settings.image_model
-        user_image_api_key = user_settings.image_api_key
+    ai_cfg = resolve_user_ai_config(db, current_user.id)
+    user_info = ai_cfg["user_info"]
+    user_api_key = ai_cfg["api_key"]
+    user_content_model = ai_cfg["content_model"]
+    user_image_model = ai_cfg["image_model"]
+    user_image_api_key = ai_cfg["image_api_key"]
 
     # Generate content using dynamic agent service
     try:

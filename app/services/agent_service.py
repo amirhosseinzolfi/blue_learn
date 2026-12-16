@@ -1,14 +1,18 @@
+import os
 import time
 import math
 import json
+import base64
+import urllib.request
 from typing import List, Optional, Generator, Dict, Any, TypedDict
 from pydantic import BaseModel, Field
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langgraph.graph import StateGraph, START, END
 
 from app import prompts
+from app.config import settings, get_env_api_key, get_env_base_url
 from app.logger import logger
 from app.schemas import (
     OutlineItemSchema,
@@ -17,57 +21,74 @@ from app.schemas import (
     CourseGenerationSchema,
     ChatAgentResponse,
     ProfilerUpdateSchema,
-    IncrementalProfilerUpdateSchema
+    IncrementalProfilerUpdateSchema,
+    SessionQuizSchema
 )
 
 # ==========================================
 # 1. LLM ENGINE INSTANTIATIONS
 # ==========================================
 
-DEFAULT_CONTENT_MODEL   = "gemini-flash-latest"
-DEFAULT_COACH_MODEL     = "gemini-flash-latest"
-DEFAULT_KNOWLEDGE_MODEL = "gemini-flash-lite-latest"
+DEFAULT_CONTENT_MODEL   = os.getenv("AVALAI_CONTENT_MODEL", "gpt-4o-mini")
+DEFAULT_COACH_MODEL     = os.getenv("AVALAI_COACH_MODEL", "gpt-4o-mini")
+DEFAULT_KNOWLEDGE_MODEL = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gpt-4o-mini")
+DEFAULT_IMAGE_MODEL     = os.getenv("AVALAI_IMAGE_MODEL", "dall-e-3")
 
 def _resolve_api_key(user_api_key: Optional[str] = None) -> str:
-    """Returns the user's API key. Raises if not set."""
+    """Returns the user's API key if set, otherwise falls back to .env AVALAI_API_KEY."""
     if user_api_key and user_api_key.strip():
         return user_api_key.strip()
-    raise ValueError("Gemini API key is not set. Please add your API key in Settings.")
+    env_key = get_env_api_key()
+    if env_key:
+        return env_key
+    raise ValueError("AvalAI API key is not set. Set AVALAI_API_KEY in .env or add your API key in Settings.")
+
+def _resolve_base_url() -> str:
+    """Returns the AvalAI OpenAI-compatible base URL."""
+    return get_env_base_url()
 
 def _resolve_model(user_model: Optional[str], default: str) -> str:
     """Returns user model if set, otherwise the given default."""
     return user_model.strip() if user_model and user_model.strip() else default
 
-def get_content_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatGoogleGenerativeAI:
+def _get_model_name(llm: ChatOpenAI) -> str:
+    """Safely extracts the configured model identifier from a LangChain chat model."""
+    return getattr(llm, "model_name", None) or getattr(llm, "model", "unknown")
+
+def get_content_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatOpenAI:
     """LLM for course content generation."""
-    return ChatGoogleGenerativeAI(
+    return ChatOpenAI(
         model=_resolve_model(model, DEFAULT_CONTENT_MODEL),
-        google_api_key=_resolve_api_key(api_key),
+        api_key=_resolve_api_key(api_key),
+        base_url=_resolve_base_url(),
         temperature=0.7,
     )
 
-def get_coach_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatGoogleGenerativeAI:
+def get_coach_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatOpenAI:
     """LLM for session coach and course generator coach."""
-    return ChatGoogleGenerativeAI(
+    return ChatOpenAI(
         model=_resolve_model(model, DEFAULT_COACH_MODEL),
-        google_api_key=_resolve_api_key(api_key),
+        api_key=_resolve_api_key(api_key),
+        base_url=_resolve_base_url(),
         temperature=0.5,
     )
 
-def get_knowledge_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatGoogleGenerativeAI:
+def get_knowledge_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatOpenAI:
     """LLM for knowledge base / cognitive profiler updates."""
-    return ChatGoogleGenerativeAI(
+    return ChatOpenAI(
         model=_resolve_model(model, DEFAULT_KNOWLEDGE_MODEL),
-        google_api_key=_resolve_api_key(api_key),
+        api_key=_resolve_api_key(api_key),
+        base_url=_resolve_base_url(),
         temperature=0.4,
     )
 
 # Alias: course outline generation uses content_llm (same model)
-def get_generator_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatGoogleGenerativeAI:
+def get_generator_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatOpenAI:
     """LLM for course outline generation (alias of content_llm with higher temperature)."""
-    return ChatGoogleGenerativeAI(
+    return ChatOpenAI(
         model=_resolve_model(model, DEFAULT_CONTENT_MODEL),
-        google_api_key=_resolve_api_key(api_key),
+        api_key=_resolve_api_key(api_key),
+        base_url=_resolve_base_url(),
         temperature=0.75,
     )
 
@@ -90,12 +111,13 @@ def get_outline(subject: str, api_key: Optional[str] = None, content_model: Opti
     ])
     
     # Standard LangChain chain composition using the pipe operator
-    chain = prompt_template | get_content_llm(api_key, content_model).with_structured_output(CourseOutlineSchema, method="json_schema")
+    llm = get_content_llm(api_key, content_model)
+    chain = prompt_template | llm.with_structured_output(CourseOutlineSchema, method="function_calling")
     result = chain.invoke({"subject": subject})
     
     logger.log_ai_call(
         step_name="Outline Generation Node",
-        model_name=get_content_llm(api_key, content_model).model,
+        model_name=_get_model_name(llm),
         system_prompt=prompts.OUTLINE_GENERATOR_PROMPT,
         user_input=f"Subject: {subject}\nRequest: Please generate the course outline now.",
         result=result.model_dump_json(indent=2)
@@ -223,7 +245,7 @@ Course Outline (titles only for context):
     )
     logger.log_ai_call(
         step_name="Lesson Content Generation",
-        model_name=get_content_llm(api_key, content_model).model,
+        model_name=_get_model_name(get_content_llm(api_key, content_model)),
         system_prompt=rendered_system_prompt,
         user_input=variables_block,
         result=content
@@ -261,7 +283,7 @@ def generate_history_summary(messages: List[dict], current_summary: str = None, 
     
     logger.log_ai_call(
         step_name="Background History Summarization",
-        model_name=llm.model,
+        model_name=_get_model_name(llm),
         system_prompt=prompts.HISTORY_SUMMARIZATION_PROMPT,
         user_input=f"Previous Summary:\n{current_summary or 'None'}\n\nNew Lines:\n{chat_history_str}",
         result=summary_content
@@ -530,7 +552,8 @@ def coach_turn_node(state: CoachState) -> CoachState:
     ])
     
     try:
-        structured_llm = get_coach_llm(api_key, coach_model).with_structured_output(CoachDecision, method="json_schema")
+        coach_llm = get_coach_llm(api_key, coach_model)
+        structured_llm = coach_llm.with_structured_output(CoachDecision, method="function_calling")
         chain = prompt_template | structured_llm
         
         user_message = state.get("user_message")
@@ -542,7 +565,7 @@ def coach_turn_node(state: CoachState) -> CoachState:
         
         logger.log_ai_call(
             step_name="Coach Turn Node",
-            model_name=get_coach_llm(api_key, coach_model).model,
+            model_name=_get_model_name(coach_llm),
             system_prompt=prompt,
             user_input=f"--- Message History ---\n{history_log_str}\n--- Latest User Message ---\n{user_message}",
             result=decision.model_dump_json(indent=2)
@@ -589,12 +612,13 @@ def generate_course_outline_node(state: CoachState) -> CoachState:
     )
     
     try:
-        structured_llm = get_content_llm(api_key, content_model).with_structured_output(CourseGenerationSchema, method="json_schema")
+        content_llm = get_content_llm(api_key, content_model)
+        structured_llm = content_llm.with_structured_output(CourseGenerationSchema, method="function_calling")
         course_outline = structured_llm.invoke(prompt)
         
         logger.log_ai_call(
             step_name="Generate Course Outline Node",
-            model_name=get_content_llm(api_key, content_model).model,
+            model_name=_get_model_name(content_llm),
             system_prompt=prompts.COURSE_OUTLINE_PROMPT,
             user_input=f"Profile Details JSON:\n{json.dumps(profile, ensure_ascii=False, indent=2)}\n\nConversation Summary:\n{conversation_summary}\n\nUser Profile Info:\n{user_info}",
             result=course_outline.model_dump_json(indent=2)
@@ -659,7 +683,8 @@ def summarize_history_node(state: CoachState) -> CoachState:
     )
     
     try:
-        res = get_coach_llm(api_key, coach_model).invoke(prompt)
+        coach_llm = get_coach_llm(api_key, coach_model)
+        res = coach_llm.invoke(prompt)
         summary_text = res.content
         if isinstance(summary_text, list):
             summary_text = "".join([c["text"] if isinstance(c, dict) and "text" in c else str(c) for c in summary_text])
@@ -667,7 +692,7 @@ def summarize_history_node(state: CoachState) -> CoachState:
         
         logger.log_ai_call(
             step_name="Graph History Summarizer Node",
-            model_name=get_generator_llm().model,
+            model_name=_get_model_name(coach_llm),
             system_prompt=prompts.COURSE_SUMMARY_PROMPT,
             user_input=f"Old Summary:\n{old_summary}\n\nMessages to Summarize:\n{json.dumps(to_summarize, ensure_ascii=False, indent=2)}",
             result=summary_text
@@ -807,13 +832,14 @@ def chat_course_generator(
             
             for aud in audio:
                 base64_data, mime_type = parse_data_url(aud)
-                if not mime_type:
-                     mime_type = "audio/mp3"
+                audio_format = "mp3"
+                if mime_type and "/" in mime_type:
+                    audio_format = mime_type.split("/", 1)[1].split(";", 1)[0].strip() or "mp3"
                 content_list.append({
                     "type": "input_audio",
                     "input_audio": {
                         "data": base64_data,
-                        "mime_type": mime_type
+                        "format": audio_format
                     }
                 })
             latest_user_content = content_list
@@ -855,9 +881,9 @@ def chat_course_generator(
     profile_summary = ""
     for k_pref, v_pref in initial_state["profile"].items():
         if v_pref:
-            profile_summary += f"    • {k_pref}: {v_pref}\n"
+            profile_summary += f"    - {k_pref}: {v_pref}\n"
     if not profile_summary:
-        profile_summary = "    • (No profile fields extracted yet)\n"
+        profile_summary = "    - (No profile fields extracted yet)\n"
         
     logger.log_info(f"Chat Course Generator | Starting LangGraph workflow:")
     logger.log_info(f"  - User message: {latest_user_content}")
@@ -1010,7 +1036,7 @@ def chat_coach_stream(
     
     llm = get_coach_llm(api_key, coach_model)
     full_response_content = ""
-    logger.log_ai_stream_start("AI Smart Coach", llm.model)
+    logger.log_ai_stream_start("AI Smart Coach", _get_model_name(llm))
     
     try:
         messages_to_send = [SystemMessage(content=system_prompt)] + langchain_history
@@ -1025,7 +1051,7 @@ def chat_coach_stream(
             
         logger.log_ai_call(
             step_name="AI Smart Coach (Stream Finished)",
-            model_name=llm.model,
+            model_name=_get_model_name(llm),
             system_prompt=system_prompt,
             user_input=full_conversation_log.strip(),
             result=full_response_content
@@ -1077,7 +1103,7 @@ def run_cognitive_profiler(user_profile: str, current_state: str, recent_logs: s
 
     try:
         llm = get_knowledge_llm(api_key, knowledge_model)
-        structured_llm = llm.with_structured_output(ProfilerUpdateSchema, method="json_schema")
+        structured_llm = llm.with_structured_output(ProfilerUpdateSchema, method="function_calling")
         chain = prompt_template | structured_llm
         
         user_input_formatted = f"User Profile:\n{user_profile}\n\nCurrent Cognitive State:\n{current_state}\n\nRecent Logs:\n{recent_logs}\n\nProvide the updated profile JSON now."
@@ -1090,7 +1116,7 @@ def run_cognitive_profiler(user_profile: str, current_state: str, recent_logs: s
         
         logger.log_ai_call(
             step_name="Cognitive Profiler Agent",
-            model_name=llm.model,
+            model_name=_get_model_name(llm),
             system_prompt=prompts.COGNITIVE_PROFILER_SYSTEM_PROMPT,
             user_input=user_input_formatted,
             result=result.model_dump_json(indent=2) if result else "None"
@@ -1116,7 +1142,7 @@ def run_incremental_cognitive_profiler(user_profile: str, current_state: str, cu
 
     try:
         llm = get_knowledge_llm(api_key, knowledge_model)
-        structured_llm = llm.with_structured_output(IncrementalProfilerUpdateSchema, method="json_schema")
+        structured_llm = llm.with_structured_output(IncrementalProfilerUpdateSchema, method="function_calling")
         chain = prompt_template | structured_llm
         
         user_input_formatted = f"User Biographical Profile:\n{user_profile}\n\nCurrent Cognitive Profile:\n{current_state}\n\nCurrent Knowledge Graph Nodes:\n{current_nodes}\n\nNEW Learning Event Details:\n{new_event}"
@@ -1130,7 +1156,7 @@ def run_incremental_cognitive_profiler(user_profile: str, current_state: str, cu
         
         logger.log_ai_call(
             step_name="Incremental Profiler Agent",
-            model_name=llm.model,
+            model_name=_get_model_name(llm),
             system_prompt=prompts.INCREMENTAL_COGNITIVE_PROFILER_SYSTEM_PROMPT,
             user_input=user_input_formatted,
             result=result.model_dump_json(indent=2) if result else "None"
@@ -1184,65 +1210,134 @@ Output ONLY the final image generation prompt in English, with no quotes or intr
 
 def generate_image_cover(prompt_text: str, api_key: Optional[str] = None, image_model: Optional[str] = None) -> Optional[bytes]:
     """
-    Generates a 16:9 cover image using the Google image generation model.
-    Utilizes the new google-genai library and streams the generated content.
+    Generates a cover image using an OpenAI-compatible image model via AvalAI.
+    Supports both base64 and URL responses returned by the images endpoint.
     """
-    from google import genai
-    from google.genai import types
+    from openai import OpenAI
 
-    resolved = _resolve_api_key(api_key)
-    api_key = resolved
-    if not api_key:
-        logger.log_error("Image Generation: no API key available.")
+    try:
+        resolved = _resolve_api_key(api_key)
+    except ValueError as e:
+        logger.log_error(f"Image Generation: {str(e)}")
         return None
 
-    # Load model name from .env, defaulting to 'gemini-2.5-flash-image'
-    model_name = _resolve_model(image_model, "gemini-2.5-flash-image")
+    model_name = _resolve_model(image_model, DEFAULT_IMAGE_MODEL)
+    base_url = _resolve_base_url()
 
     logger.log_process_start("AI Image Generation", f"Generating image with model '{model_name}' and prompt: {prompt_text[:100]}...")
     start_time = time.time()
 
     try:
-        client = genai.Client(api_key=api_key)
-        
-        contents = [
-            types.Content(
-                role="user",
-                parts=[
-                    types.Part.from_text(text=prompt_text),
-                ],
-            ),
-        ]
-        
-        generate_content_config = types.GenerateContentConfig(
-            response_modalities=["IMAGE", "TEXT"],
+        client = OpenAI(api_key=resolved, base_url=base_url)
+        response = client.images.generate(
+            model=model_name,
+            prompt=prompt_text,
         )
 
         img_data = b""
-        for chunk in client.models.generate_content_stream(
-            model=model_name,
-            contents=contents,
-            config=generate_content_config,
-        ):
-            if chunk.parts is None:
-                continue
-            for part in chunk.parts:
-                if part.inline_data and part.inline_data.data:
-                    img_data += part.inline_data.data
-                else:
-                    if text := part.text:
-                        logger.log_info(f"Image Gen Text Chunk: {text}")
+        if response and getattr(response, "data", None):
+            item = response.data[0]
+            if getattr(item, "b64_json", None):
+                img_data = base64.b64decode(item.b64_json)
+            elif getattr(item, "url", None):
+                with urllib.request.urlopen(item.url, timeout=60) as resp:
+                    img_data = resp.read()
 
         if img_data:
             logger.log_success(f"Successfully generated image cover ({len(img_data)} bytes)")
             logger.log_process_end("AI Image Generation", time.time() - start_time)
             return img_data
         else:
-            logger.log_error("Image Generation failed: No image data returned from model stream.")
-            
+            logger.log_error("Image Generation failed: No image data returned from model.")
+
     except Exception as e:
         logger.log_error(f"Error in Image Generation: {str(e)}")
 
     logger.log_process_end("AI Image Generation", time.time() - start_time)
     return None
+
+
+# ==========================================
+# 5. SESSION QUIZ GENERATION SERVICE
+# ==========================================
+
+def generate_session_quiz(
+    course_title: str,
+    session_title: str,
+    session_content: str,
+    learning_objectives: Optional[List[str]] = None,
+    key_concepts: Optional[List[str]] = None,
+    num_questions: int = 5,
+    api_key: Optional[str] = None,
+    content_model: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Generates a structured multiple-choice quiz grounded in the session's content.
+    Returns a normalized list of question dicts with exactly 4 options and valid correct_index.
+    """
+    num_questions = max(3, min(10, int(num_questions or 5)))
+    logger.log_process_start("Session Quiz Generation", f"Generating {num_questions} MCQs for '{session_title}'")
+    start_time = time.time()
+
+    # Trim very long lesson texts safely so prompt stays within model limits
+    content_snippet = (session_content or "").strip()
+    if len(content_snippet) > 16000:
+        content_snippet = content_snippet[:16000] + "\n\n[...]"
+
+    objectives_str = ", ".join(learning_objectives) if learning_objectives else "Not provided"
+    concepts_str = ", ".join(key_concepts) if key_concepts else "Not provided"
+
+    system_prompt = prompts.SESSION_QUIZ_SYSTEM_PROMPT.format(num_questions=num_questions)
+    user_prompt = (
+        f"Course Title: {course_title}\n"
+        f"Session Title: {session_title}\n"
+        f"Learning Objectives: {objectives_str}\n"
+        f"Key Concepts: {concepts_str}\n\n"
+        f"--- Lesson Content ---\n{content_snippet}\n\n"
+        f"Generate exactly {num_questions} multiple-choice questions now."
+    )
+
+    llm = get_content_llm(api_key, content_model)
+    structured_llm = llm.with_structured_output(SessionQuizSchema, method="function_calling")
+    prompt_template = ChatPromptTemplate.from_messages([
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=user_prompt),
+    ])
+    chain = prompt_template | structured_llm
+    result = chain.invoke({})
+
+    logger.log_ai_call(
+        step_name="Session Quiz Generation",
+        model_name=_get_model_name(llm),
+        system_prompt=system_prompt,
+        user_input=user_prompt[:2000],
+        result=result.model_dump_json(indent=2) if result else "None",
+    )
+
+    normalized: List[Dict[str, Any]] = []
+    for idx, q in enumerate((result.questions if result else [])[:num_questions]):
+        opts = [str(o).strip() for o in (q.options or []) if str(o).strip()]
+        if len(opts) < 2:
+            continue
+        while len(opts) < 4:
+            opts.append(f"گزینه {len(opts) + 1}")
+        opts = opts[:4]
+        correct_idx = q.correct_index if isinstance(q.correct_index, int) and 0 <= q.correct_index < len(opts) else 0
+        normalized.append({
+            "id": idx + 1,
+            "question": q.question.strip(),
+            "options": opts,
+            "correct_index": correct_idx,
+            "explanation": (q.explanation or "").strip(),
+            "concept": (q.concept or session_title).strip(),
+            "difficulty": (q.difficulty or "متوسط").strip(),
+        })
+
+    if not normalized:
+        raise ValueError("AI could not generate valid quiz questions for this session.")
+
+    logger.log_success(f"Generated {len(normalized)} quiz questions for '{session_title}'")
+    logger.log_process_end("Session Quiz Generation", time.time() - start_time)
+    return normalized
+
 

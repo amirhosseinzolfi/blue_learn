@@ -8,6 +8,7 @@ from app import models, database
 from app.logger import logger
 from app.schemas import ChatRequest, ChatHistoryResponse, CoachChatRequest
 from app.services import agent_service, vector_service
+from app.services.settings_service import resolve_user_ai_config
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -21,24 +22,11 @@ def chat_course_generator_endpoint(
     """Receives chat requirements diagnostic turns and returns structured outlining guidelines."""
     logger.log_info("API Endpoint: /chat/course-generator hit")
     
-    user_settings = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
-    user_info = ""
-    user_api_key = None
-    user_content_model = None
-    user_coach_model = None
-    user_knowledge_model = None
-    user_image_model = None
-    user_image_api_key = None
-    user_auto_covers = False
-    if user_settings:
-        user_info = f"Name: {user_settings.name or 'N/A'}\nAge: {user_settings.age or 'N/A'}\nEducation: {user_settings.education or 'N/A'}\nExperience: {user_settings.background_experience or 'N/A'}\nAdditional Info: {user_settings.additional_info or 'N/A'}"
-        user_api_key = user_settings.gemini_api_key
-        user_content_model = user_settings.content_model
-        user_coach_model = user_settings.coach_model
-        user_knowledge_model = user_settings.knowledge_model
-        user_image_model = user_settings.image_model
-        user_image_api_key = user_settings.image_api_key
-        user_auto_covers = bool(user_settings.auto_generate_covers)
+    ai_cfg = resolve_user_ai_config(db, current_user.id)
+    user_info = ai_cfg["user_info"]
+    user_api_key = ai_cfg["api_key"]
+    user_content_model = ai_cfg["content_model"]
+    user_coach_model = ai_cfg["coach_model"]
         
     messages = [
         {
@@ -186,24 +174,11 @@ def chat_coach_endpoint(
 
     outline_titles = [i.title for i in sorted(course.items, key=lambda x: x.order)]
     
-    user_settings = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
-    user_info = ""
-    user_api_key = None
-    user_content_model = None
-    user_coach_model = None
-    user_knowledge_model = None
-    user_image_model = None
-    user_image_api_key = None
-    user_auto_covers = False
-    if user_settings:
-        user_info = f"Name: {user_settings.name or 'N/A'}\nAge: {user_settings.age or 'N/A'}\nEducation: {user_settings.education or 'N/A'}\nExperience: {user_settings.background_experience or 'N/A'}\nAdditional Info: {user_settings.additional_info or 'N/A'}"
-        user_api_key = user_settings.gemini_api_key
-        user_content_model = user_settings.content_model
-        user_coach_model = user_settings.coach_model
-        user_knowledge_model = user_settings.knowledge_model
-        user_image_model = user_settings.image_model
-        user_image_api_key = user_settings.image_api_key
-        user_auto_covers = bool(user_settings.auto_generate_covers)
+    ai_cfg = resolve_user_ai_config(db, current_user.id)
+    user_info = ai_cfg["user_info"]
+    user_api_key = ai_cfg["api_key"]
+    user_content_model = ai_cfg["content_model"]
+    user_coach_model = ai_cfg["coach_model"]
         
     # Build semantic memory vectors dynamically, scoped to current user profile
     semantic_memory_context = ""

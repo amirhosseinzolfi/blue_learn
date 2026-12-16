@@ -1,8 +1,12 @@
 import os
+import mimetypes
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+
+# Ensure .jsx files are always served as UTF-8 text/javascript (prevents mojibake on Linux servers)
+mimetypes.add_type("text/javascript", ".jsx")
 
 from app.database import engine, Base, run_migrations
 from app.api.router import api_router

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app import models, database
 from app.logger import logger
 from app.services import agent_service, profile_service
+from app.services.settings_service import resolve_user_ai_config
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -139,6 +140,63 @@ def get_stats(
                 "key_terms": key_terms
             })
 
+    # Aggregate quiz performance stats for user's profile
+    quiz_attempts = (
+        db.query(models.QuizAttempt)
+        .filter(models.QuizAttempt.user_id == current_user.id)
+        .order_by(models.QuizAttempt.id.desc())
+        .all()
+    )
+    course_title_map = {c.id: c.title for c in all_courses}
+    item_title_map = {}
+    for c in all_courses:
+        for it in c.items:
+            item_title_map[it.id] = it.title
+
+    total_quiz_attempts = len(quiz_attempts)
+    avg_quiz_score = (
+        round(sum(a.score_percent for a in quiz_attempts) / total_quiz_attempts, 1)
+        if total_quiz_attempts > 0
+        else None
+    )
+    best_quiz_score = max((a.score_percent for a in quiz_attempts), default=None)
+    passed_quiz_count = sum(1 for a in quiz_attempts if a.score_percent >= 70.0)
+    unique_sessions_tested = len({a.item_id for a in quiz_attempts})
+
+    recent_quizzes = []
+    for a in quiz_attempts[:20]:
+        try:
+            strong = json.loads(a.strong_concepts_json) if a.strong_concepts_json else []
+        except Exception:
+            strong = []
+        try:
+            weak = json.loads(a.weak_concepts_json) if a.weak_concepts_json else []
+        except Exception:
+            weak = []
+        recent_quizzes.append({
+            "id": a.id,
+            "course_id": a.course_id,
+            "course_title": course_title_map.get(a.course_id, "دوره"),
+            "item_id": a.item_id,
+            "session_title": item_title_map.get(a.item_id, "جلسه"),
+            "score_percent": a.score_percent,
+            "correct_count": a.correct_count,
+            "total_questions": a.total_questions,
+            "passed": a.score_percent >= 70.0,
+            "strong_concepts": strong,
+            "weak_concepts": weak,
+            "created_at": a.created_at.isoformat() if a.created_at else None,
+        })
+
+    quiz_stats = {
+        "total_attempts": total_quiz_attempts,
+        "unique_sessions_tested": unique_sessions_tested,
+        "average_score": avg_quiz_score,
+        "best_score": best_quiz_score,
+        "passed_count": passed_quiz_count,
+        "recent_attempts": recent_quizzes,
+    }
+
     return {
         "total_courses": total_courses,
         "completed_courses": completed_courses_count,
@@ -149,7 +207,8 @@ def get_stats(
         "activity_data": activity_data,
         "cognitive_profile": cognitive_profile,
         "user_info": user_info,
-        "knowledge_nodes": knowledge_nodes
+        "knowledge_nodes": knowledge_nodes,
+        "quiz_stats": quiz_stats,
     }
 
 @router.post("/profile/rebuild")
@@ -180,9 +239,9 @@ def generate_insight(
         for item in completed_items
     ]
 
-    user_settings = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
-    user_api_key = user_settings.gemini_api_key if user_settings else None
-    user_content_model = user_settings.content_model if user_settings else None
+    ai_cfg = resolve_user_ai_config(db, current_user.id)
+    user_api_key = ai_cfg["api_key"]
+    user_content_model = ai_cfg["content_model"]
 
     insight_content = agent_service.generate_knowledge_insight(completed_sessions_data, api_key=user_api_key, content_model=user_content_model)
 

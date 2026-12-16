@@ -147,9 +147,22 @@ def run_migrations():
                 ("learning_style_summary", "TEXT"),
                 ("strength_areas_json", "TEXT DEFAULT '[]'"),
                 ("personality_summary", "TEXT"),
+                ("updated_at", "DATETIME"),
             ]:
                 try:
                     conn.execute(text(f"ALTER TABLE cognitive_profiles ADD COLUMN {col_name} {col_def}"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # Knowledge Nodes Columns
+            for col_name, col_def in [
+                ("dependencies_json", "TEXT DEFAULT '{}'"),
+                ("first_encountered", "DATETIME"),
+                ("last_tested", "DATETIME"),
+            ]:
+                try:
+                    conn.execute(text(f"ALTER TABLE knowledge_nodes ADD COLUMN {col_name} {col_def}"))
                     conn.commit()
                 except Exception:
                     pass
@@ -294,6 +307,55 @@ def run_migrations():
                     conn.commit()
                 except Exception:
                     pass
+
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_user_settings_user_id ON user_settings (user_id)"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Create session_quizzes table if not exists
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS session_quizzes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    course_id INTEGER NOT NULL,
+                    item_id INTEGER NOT NULL,
+                    questions_json TEXT NOT NULL,
+                    created_at DATETIME
+                )
+            """))
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_session_quizzes_user_id ON session_quizzes (user_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_session_quizzes_item_id ON session_quizzes (item_id)"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Create quiz_attempts table if not exists
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS quiz_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    course_id INTEGER NOT NULL,
+                    item_id INTEGER NOT NULL,
+                    quiz_id INTEGER,
+                    answers_json TEXT NOT NULL,
+                    correct_count INTEGER NOT NULL DEFAULT 0,
+                    total_questions INTEGER NOT NULL DEFAULT 0,
+                    score_percent FLOAT NOT NULL DEFAULT 0.0,
+                    strong_concepts_json TEXT DEFAULT '[]',
+                    weak_concepts_json TEXT DEFAULT '[]',
+                    created_at DATETIME
+                )
+            """))
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_quiz_attempts_user_id ON quiz_attempts (user_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_quiz_attempts_item_id ON quiz_attempts (item_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_quiz_attempts_course_id ON quiz_attempts (course_id)"))
+                conn.commit()
+            except Exception:
+                pass
 
             # Seed default user amir and assign existing orphaned records to him
             res = conn.execute(text("SELECT id FROM users WHERE username = 'amir'")).fetchone()

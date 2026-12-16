@@ -50,8 +50,10 @@ function App() {
     const [stats, setStats] = useState({ total_courses: 0, completed_courses: 0, total_sessions: 0, total_completed_sessions: 0, total_study_time: 0, recent_completed: [], activity_data: [] });
     const [insights, setInsights] = useState([]);
     const [isInsightLoading, setIsInsightLoading] = useState(false);
-    const [settings, setSettings] = useState({ google_api_key: '', content_model: '', coach_model: '', knowledge_model: '', image_model: '' });
+    const [settings, setSettings] = useState({ google_api_key: '', image_api_key: '', content_model: 'gpt-4o-mini', coach_model: 'gpt-4o-mini', knowledge_model: 'gpt-4o-mini', image_model: 'dall-e-3', auto_generate_covers: false });
+    const [settingsMeta, setSettingsMeta] = useState({ has_user_api_key: false, has_env_api_key: false, active_api_key_source: 'none', defaults: null, available_models: null });
     const [settingsSaved, setSettingsSaved] = useState(false);
+    const [settingsSaving, setSettingsSaving] = useState(false);
     const [loading, setLoading] = useState(false);
     const [loadingItemId, setLoadingItemId] = useState(null);
     const [activeMenu, setActiveMenu] = useState(null);
@@ -112,30 +114,43 @@ function App() {
         setDailyMicroCourses([]);
         setStats({ total_courses: 0, completed_courses: 0, total_sessions: 0, total_completed_sessions: 0, total_study_time: 0, recent_completed: [], activity_data: [] });
         setInsights([]);
+        setSettings({ google_api_key: '', image_api_key: '', content_model: 'gpt-4o-mini', coach_model: 'gpt-4o-mini', knowledge_model: 'gpt-4o-mini', image_model: 'dall-e-3', auto_generate_covers: false });
+        setSettingsMeta({ has_user_api_key: false, has_env_api_key: false, active_api_key_source: 'none', defaults: null, available_models: null });
         setCurrentView('courses');
+    };
+
+    const applySettingsPayload = (d) => {
+        if (!d) return;
+        const defs = d.defaults || {};
+        setSettings({
+            google_api_key:        d.google_api_key || '',
+            image_api_key:         d.image_api_key || '',
+            content_model:         d.content_model || defs.content_model || 'gpt-4o-mini',
+            coach_model:           d.coach_model || defs.coach_model || 'gpt-4o-mini',
+            knowledge_model:       d.knowledge_model || defs.knowledge_model || 'gpt-4o-mini',
+            image_model:           d.image_model || defs.image_model || 'dall-e-3',
+            auto_generate_covers:  d.auto_generate_covers !== undefined ? d.auto_generate_covers : false,
+            name:                  d.name || '',
+            age:                   d.age || '',
+            education:             d.education || '',
+            background_experience: d.background_experience || '',
+            additional_info:       d.additional_info || ''
+        });
+        setSettingsMeta({
+            has_user_api_key:      Boolean(d.has_user_api_key),
+            has_env_api_key:       Boolean(d.has_env_api_key),
+            active_api_key_source: d.active_api_key_source || (d.google_api_key ? 'user' : (d.has_env_api_key ? 'env' : 'none')),
+            defaults:              d.defaults || null,
+            available_models:      d.available_models || null,
+        });
+        const autoGen = d.auto_generate_covers !== undefined ? d.auto_generate_covers : false;
+        setAutoGenerateSessionCovers(autoGen);
+        localStorage.setItem('auto_generate_session_covers', autoGen ? 'true' : 'false');
     };
 
     const loadInitialData = () => {
         fetchCourses(); fetchStats(); fetchInsights();
-        api.fetchSettings().then(d => {
-            setSettings({
-                google_api_key:        d.google_api_key || '',
-                image_api_key:         d.image_api_key || '',
-                content_model:         d.content_model || 'gemini-flash-latest',
-                coach_model:           d.coach_model || 'gemini-flash-latest',
-                knowledge_model:       d.knowledge_model || 'gemini-flash-lite-latest',
-                image_model:           d.image_model || 'gemini-2.5-flash-image',
-                auto_generate_covers:  d.auto_generate_covers !== undefined ? d.auto_generate_covers : false,
-                name:                  d.name || '',
-                age:                   d.age || '',
-                education:             d.education || '',
-                background_experience: d.background_experience || '',
-                additional_info:       d.additional_info || ''
-            });
-            const autoGen = d.auto_generate_covers !== undefined ? d.auto_generate_covers : false;
-            setAutoGenerateSessionCovers(autoGen);
-            localStorage.setItem('auto_generate_session_covers', autoGen ? 'true' : 'false');
-        }).catch(console.error);
+        api.fetchSettings().then(applySettingsPayload).catch(console.error);
         const todayKey = new Date().toISOString().split('T')[0];
         const stored = localStorage.getItem(`daily_courses_${todayKey}`);
         stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
@@ -694,6 +709,11 @@ function App() {
                             onSelectCourse={selectCourse} onBack={() => changeSelectedCourse(null)} onEditCourse={openEditCourse}
                             onTogglePublish={togglePublishCourse} onOpenGlobalCourses={openGlobalCourses}
                             onDeleteCourse={deleteCourse} onGenerateItem={generateItem} onCompleteItem={completeItem}
+                            onQuizSubmitted={(res) => {
+                                showToast(`آزمون ثبت شد! نمره شما: ${Math.round(res.score_percent)}%`);
+                                fetchStats();
+                                setTimeout(() => fetchStats(), 5000);
+                            }}
                             autoGenerateSessionCovers={autoGenerateSessionCovers} setAutoGenerateSessionCovers={setAutoGenerateSessionCovers}
                             onCopyContent={copyContent} onCopyCourseContent={copyCourseContent} onSendCoach={sendCoachMessage}
                             activeMenu={activeMenu} setActiveMenu={setActiveMenu} menuRef={menuRef}
@@ -741,22 +761,32 @@ function App() {
                         />
                     )}
                     {currentView === 'settings' && (
-                        <SettingsView settings={settings} setSettings={setSettings} saved={settingsSaved}
+                        <SettingsView
+                            settings={settings}
+                            setSettings={setSettings}
+                            settingsMeta={settingsMeta}
+                            saved={settingsSaved}
+                            saving={settingsSaving}
                             onSave={async (e) => {
                                 e.preventDefault();
+                                setSettingsSaving(true);
                                 try {
-                                    await api.saveSettings(settings);
-                                    setSettingsSaved(true);
-                                    if (settings.auto_generate_covers !== undefined) {
-                                        setAutoGenerateSessionCovers(settings.auto_generate_covers);
-                                        localStorage.setItem('auto_generate_session_covers', settings.auto_generate_covers ? 'true' : 'false');
+                                    const res = await api.saveSettings(settings);
+                                    if (res && res.settings) {
+                                        applySettingsPayload(res.settings);
                                     }
+                                    setSettingsSaved(true);
+                                    showToast('تنظیمات با موفقیت ذخیره شد.');
                                     setTimeout(() => setSettingsSaved(false), 3000);
                                 } catch (err) {
                                     console.error(err);
+                                    showToast('خطا در ذخیره تنظیمات. لطفاً دوباره تلاش کنید.', 'error');
+                                } finally {
+                                    setSettingsSaving(false);
                                 }
                             }}
-                            currentUser={currentUser} onLogout={handleLogout}
+                            currentUser={currentUser}
+                            onLogout={handleLogout}
                         />
                     )}
                 </div>

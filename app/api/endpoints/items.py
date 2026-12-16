@@ -9,6 +9,7 @@ from app.logger import logger
 from app.schemas import StudyTimeUpdate
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
+from app.services.settings_service import resolve_user_ai_config
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -162,18 +163,12 @@ def generate_specific_micro(
     except Exception:
         prerequisites = []
         
-    user_settings = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
-    user_info = ""
-    user_api_key = None
-    user_content_model = None
-    user_image_model = None
-    user_image_api_key = None
-    if user_settings:
-        user_info = f"Name: {user_settings.name or 'N/A'}\nAge: {user_settings.age or 'N/A'}\nEducation: {user_settings.education or 'N/A'}\nExperience: {user_settings.background_experience or 'N/A'}\nAdditional Info: {user_settings.additional_info or 'N/A'}"
-        user_api_key = user_settings.gemini_api_key
-        user_content_model = user_settings.content_model
-        user_image_model = user_settings.image_model
-        user_image_api_key = user_settings.image_api_key
+    ai_cfg = resolve_user_ai_config(db, current_user.id)
+    user_info = ai_cfg["user_info"]
+    user_api_key = ai_cfg["api_key"]
+    user_content_model = ai_cfg["content_model"]
+    user_image_model = ai_cfg["image_model"]
+    user_image_api_key = ai_cfg["image_api_key"]
 
     try:
         item_lo = json.loads(item.learning_objectives) if item.learning_objectives else []

@@ -191,10 +191,24 @@ function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete
 }
 
 
-function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSessionMenuOpen, sessionMenuRef, onBack, onCopy, copied, onRegenerate, onComplete, prevItem, nextItem, onNavItem, loadingItemId, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onMobileOutlineClick }) {
+function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSessionMenuOpen, sessionMenuRef, onBack, onCopy, copied, onRegenerate, onComplete, onQuizSubmitted, prevItem, nextItem, onNavItem, loadingItemId, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onMobileOutlineClick }) {
     const [isEditingTime, setIsEditingTime] = React.useState(false);
     const [manualMinutes, setManualMinutes] = React.useState(0);
     const [wasPausedBeforeEdit, setWasPausedBeforeEdit] = React.useState(false);
+    const [isQuizModalOpen, setIsQuizModalOpen] = React.useState(false);
+    const [quizSummary, setQuizSummary] = React.useState(null);
+
+    React.useEffect(() => {
+        let cancelled = false;
+        setQuizSummary(null);
+        setIsQuizModalOpen(false);
+        if (item?.id && item?.content) {
+            api.fetchQuizHistory(item.id)
+                .then(data => { if (!cancelled) setQuizSummary(data); })
+                .catch(() => {});
+        }
+        return () => { cancelled = true; };
+    }, [item?.id, Boolean(item?.content)]);
 
     const handleEditTime = () => {
         const totalSecs = studyTimer;
@@ -327,17 +341,49 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
                                 </button>}
                             </div>
                         </div>
-                        <div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             {!item.is_completed ? (
-                                <button onClick={() => onComplete(item.id)} className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-green-500/90 to-emerald-600/90 hover:from-green-500 hover:to-emerald-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-green-900/20 hover:shadow-green-500/40 transition-all group">
-                                    <CheckCircle size={22} className="group-hover:scale-110 transition-transform" /> اتمام این مرحله و تایید یادگیری
+                                <button onClick={() => onComplete(item.id)} className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-green-500/90 to-emerald-600/90 hover:from-green-500 hover:to-emerald-600 text-white py-4 px-5 rounded-2xl font-bold shadow-lg shadow-green-900/20 hover:shadow-green-500/40 transition-all group">
+                                    <CheckCircle size={22} className="group-hover:scale-110 transition-transform shrink-0" />
+                                    <span>اتمام این مرحله و تایید یادگیری</span>
                                 </button>
                             ) : (
-                                <div className="w-full flex items-center justify-center gap-3 bg-green-500/10 border border-green-500/20 text-green-400 py-4 rounded-2xl font-bold">
-                                    <CheckCircle size={22} /> این درس را با موفقیت پشت سر گذاشتید
+                                <div className="w-full flex items-center justify-center gap-3 bg-green-500/10 border border-green-500/20 text-green-400 py-4 px-5 rounded-2xl font-bold">
+                                    <CheckCircle size={22} className="shrink-0" />
+                                    <span>این درس را با موفقیت پشت سر گذاشتید</span>
                                 </div>
                             )}
+
+                            <button
+                                type="button"
+                                onClick={() => setIsQuizModalOpen(true)}
+                                className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-primary/90 to-indigo-600/90 hover:from-primary hover:to-indigo-500 text-white py-4 px-5 rounded-2xl font-bold shadow-lg shadow-primary/20 hover:shadow-primary/40 transition-all group"
+                            >
+                                <Sparkles size={20} className="group-hover:rotate-12 transition-transform shrink-0" />
+                                <span>آزمون تستی جلسه</span>
+                                {quizSummary && quizSummary.best_score !== null && quizSummary.best_score !== undefined && (
+                                    <span className="text-xs font-extrabold bg-black/25 border border-white/20 px-2.5 py-0.5 rounded-full">
+                                        {Math.round(quizSummary.best_score)}%
+                                    </span>
+                                )}
+                            </button>
                         </div>
+
+                        {isQuizModalOpen && (
+                            <QuizModal
+                                item={item}
+                                onClose={() => setIsQuizModalOpen(false)}
+                                onQuizSubmitted={(res) => {
+                                    setQuizSummary(prev => ({
+                                        ...(prev || {}),
+                                        best_score: res.best_score,
+                                        latest_score: res.score_percent,
+                                        attempts_count: res.attempts_count,
+                                    }));
+                                    if (onQuizSubmitted) onQuizSubmitted(res);
+                                }}
+                            />
+                        )}
                     </div>
                 </>
             )}
@@ -418,7 +464,7 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
     );
 }
 
-function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onCompleteItem, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading }) {
+function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onCompleteItem, onQuizSubmitted, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading }) {
     if (!selectedCourse) {
         if (coursesLoading) {
             return (
@@ -576,7 +622,7 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                             isSessionMenuOpen={isSessionMenuOpen} setIsSessionMenuOpen={setIsSessionMenuOpen} 
                             sessionMenuRef={sessionMenuRef} onBack={() => setViewingItem(null)} 
                             onCopy={onCopyContent} copied={copied} onRegenerate={(id) => onGenerateItem(id, autoGenerateSessionCovers)} 
-                            onComplete={onCompleteItem} prevItem={prevItem} nextItem={nextItem} 
+                            onComplete={onCompleteItem} onQuizSubmitted={onQuizSubmitted} prevItem={prevItem} nextItem={nextItem} 
                             onNavItem={navItem} loadingItemId={loadingItemId}
                             isTimerPaused={isTimerPaused} setIsTimerPaused={setIsTimerPaused}
                             onManualTimeUpdate={onManualTimeUpdate}

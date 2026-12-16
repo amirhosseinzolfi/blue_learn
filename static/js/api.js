@@ -70,6 +70,13 @@ const api = {
     generateInsight: ()     => api.post('/generate-insight'),
     rebuildProfile:  ()     => api.post('/profile/rebuild'),
 
+    // ── Session Quiz (5-question MCQ assessment) ──
+    generateQuiz:     (itemId, regenerate = false, numQuestions = 5) =>
+        api.post(`/items/${itemId}/quiz/generate?regenerate=${regenerate}&num_questions=${numQuestions}`),
+    submitQuiz:       (itemId, quizId, answers) =>
+        api.post(`/items/${itemId}/quiz/submit`, { quiz_id: quizId, answers }),
+    fetchQuizHistory: (itemId) => api.get(`/items/${itemId}/quiz/history`),
+
     chatCourseGen: (messages, level = null, duration_sessions = null, learning_style = null, conversation_summary = null, profile = null) => 
         api.post('/chat/course-generator', { messages, level, duration_sessions, learning_style, conversation_summary, profile }),
 

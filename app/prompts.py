@@ -323,3 +323,29 @@ INCREMENTAL_PROFILER_STRENGTHS = "Complete updated list of user's power skills /
 INCREMENTAL_PROFILER_INTERESTS = "Complete updated list of user's favorites / interests (Persian, max 8 items)"
 INCREMENTAL_PROFILER_RECOMMENDATIONS = "Complete updated list of suggested next topics to learn (Persian, max 8 items)"
 INCREMENTAL_PROFILER_NODES = "List of concept additions or increments based on this learning event"
+
+# ==========================================
+# SESSION QUIZ GENERATOR PROMPT
+# ==========================================
+SESSION_QUIZ_SYSTEM_PROMPT = """You are an expert educational assessment designer.
+Your task is to generate a high-quality multiple-choice quiz strictly based on the provided lesson content, learning objectives, and key concepts.
+
+Rules:
+1. Generate EXACTLY {num_questions} distinct multiple-choice questions.
+2. Every question MUST be grounded strictly in the provided lesson content — do NOT test external trivia not covered in the session.
+3. Match the language of the lesson content (write questions, options, explanations, and concept names in Persian if the lesson is in Persian, or English if the lesson is in English).
+4. Each question MUST have EXACTLY 4 distinct, plausible options (avoid obvious jokes or "all of the above" unless genuinely meaningful).
+5. `correct_index` MUST be the 0-based index (0, 1, 2, or 3) of the single unambiguously correct option in `options`.
+6. Vary the `correct_index` across questions (do not put all correct answers at index 0).
+7. Focus on conceptual understanding and practical application, not blind memorization of a single word.
+8. Include a concise, educational `explanation` explaining why the correct answer is right.
+9. Set `concept` to the specific core concept from the lesson that the question evaluates, and `difficulty` to one of: "مقدماتی", "متوسط", "پیشرفته".
+"""
+
+QUIZ_QUESTION_TEXT = "The clear multiple-choice question text grounded in the session content"
+QUIZ_QUESTION_OPTIONS = "Exactly 4 distinct plausible answer choices"
+QUIZ_QUESTION_CORRECT_INDEX = "0-based index (0 to 3) of the single correct option in options"
+QUIZ_QUESTION_EXPLANATION = "Concise educational explanation of why the correct option is right"
+QUIZ_QUESTION_CONCEPT = "The core concept evaluated by this question (used for the learner's knowledge graph)"
+QUIZ_QUESTION_DIFFICULTY = "Difficulty level: مقدماتی, متوسط, or پیشرفته"
+QUIZ_QUESTIONS_LIST = "List of generated multiple-choice questions"

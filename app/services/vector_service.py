@@ -1,33 +1,44 @@
+import os
 import math
 import json
 import time
 from typing import List, Optional
 from langchain_core.embeddings import Embeddings
-from langchain_ollama import OllamaEmbeddings
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from langchain_openai import OpenAIEmbeddings
+from app.config import settings, get_env_api_key, get_env_base_url
 from app.logger import logger
 
-_ollama_available = True
+try:
+    from langchain_ollama import OllamaEmbeddings
+except ImportError:
+    OllamaEmbeddings = None
+
+_ollama_available = OllamaEmbeddings is not None
 
 class DynamicFallbackEmbeddings(Embeddings):
     """
-    Attempts Ollama embeddings first; falls back to Google GenAI embeddings
-    using the user's API key if Ollama is unavailable.
+    Attempts Ollama embeddings first (if installed/running); falls back to
+    OpenAI-compatible AvalAI embeddings using user key first, then .env AVALAI_API_KEY.
     """
     def __init__(self, google_api_key: Optional[str] = None):
-        self.google_api_key = google_api_key
+        user_key = google_api_key.strip() if google_api_key and google_api_key.strip() else ""
+        self.api_key = user_key or get_env_api_key()
+        self.base_url = get_env_base_url()
         self.ollama_model = "nomic-embed-text-v2-moe:latest"
-        self.google_model = "models/text-embedding-004"
+        self.avalai_model = os.getenv("AVALAI_EMBEDDING_MODEL", settings.avalai_embedding_model or "text-embedding-3-small")
 
-    def _get_ollama(self) -> OllamaEmbeddings:
+    def _get_ollama(self):
+        if OllamaEmbeddings is None:
+            raise RuntimeError("langchain-ollama is not installed")
         return OllamaEmbeddings(model=self.ollama_model)
 
-    def _get_google(self) -> GoogleGenerativeAIEmbeddings:
-        if not self.google_api_key:
-            raise ValueError("Google API key is missing. Cannot initialize GoogleGenerativeAIEmbeddings fallback.")
-        return GoogleGenerativeAIEmbeddings(
-            model=self.google_model,
-            google_api_key=self.google_api_key
+    def _get_avalai(self) -> OpenAIEmbeddings:
+        if not self.api_key:
+            raise ValueError("AvalAI API key is missing. Set AVALAI_API_KEY or add a key in Settings.")
+        return OpenAIEmbeddings(
+            model=self.avalai_model,
+            api_key=self.api_key,
+            base_url=self.base_url,
         )
 
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
@@ -38,14 +49,14 @@ class DynamicFallbackEmbeddings(Embeddings):
                 embedder = self._get_ollama()
                 return embedder.embed_documents(texts)
             except Exception as e:
-                logger.log_error(f"Ollama document embedding failed ({str(e)}). Falling back to Google GenAI...")
+                logger.log_error(f"Ollama document embedding failed ({str(e)}). Falling back to AvalAI...")
                 _ollama_available = False
                 
         try:
-            embedder = self._get_google()
+            embedder = self._get_avalai()
             return embedder.embed_documents(texts)
         except Exception as e_inner:
-            logger.log_error(f"Fallback Google GenAI embedding also failed: {str(e_inner)}")
+            logger.log_error(f"Fallback AvalAI embedding also failed: {str(e_inner)}")
             raise e_inner
 
     def embed_query(self, text: str) -> List[float]:
@@ -56,14 +67,14 @@ class DynamicFallbackEmbeddings(Embeddings):
                 embedder = self._get_ollama()
                 return embedder.embed_query(text)
             except Exception as e:
-                logger.log_error(f"Ollama query embedding failed ({str(e)}). Falling back to Google GenAI...")
+                logger.log_error(f"Ollama query embedding failed ({str(e)}). Falling back to AvalAI...")
                 _ollama_available = False
                 
         try:
-            embedder = self._get_google()
+            embedder = self._get_avalai()
             return embedder.embed_query(text)
         except Exception as e_inner:
-            logger.log_error(f"Fallback Google GenAI embedding also failed: {str(e_inner)}")
+            logger.log_error(f"Fallback AvalAI embedding also failed: {str(e_inner)}")
             raise e_inner
 
 def get_embeddings_model(google_api_key: Optional[str] = None) -> Embeddings:

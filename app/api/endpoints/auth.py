@@ -136,11 +136,19 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     age_clean = req.age.strip() if req.age else ""
     job_edu_clean = req.job_education.strip() if req.job_education else ""
 
+    from app.services.settings_service import get_default_settings
+    defaults = get_default_settings()
+
     settings_obj = models.UserSettings(
         user_id=user.id,
         name=full_name_clean,
         age=age_clean,
         education=job_edu_clean,
+        content_model=defaults["content_model"],
+        coach_model=defaults["coach_model"],
+        knowledge_model=defaults["knowledge_model"],
+        image_model=defaults["image_model"],
+        auto_generate_covers=defaults["auto_generate_covers"],
     )
     db.add(settings_obj)
     
@@ -149,8 +157,8 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
         name=full_name_clean,
         age=age_clean,
         education_level=job_edu_clean,
-        primary_goals="یادگیری و توسعه فردی",
-        background_experience="من تازه یادگیری را با بلو لرن شروع کرده‌ام."
+        primary_goals="??????? ? ????? ????",
+        background_experience="?? ???? ??????? ?? ?? ??? ??? ???? ???????."
     )
     db.add(profile_obj)
     db.commit()

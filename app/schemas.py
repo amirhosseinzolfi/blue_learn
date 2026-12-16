@@ -99,6 +99,21 @@ class IncrementalProfilerUpdateSchema(BaseModel):
     updated_knowledge_nodes: List[IncrementalKnowledgeNodeSchema] = Field(default=[], description=prompts.INCREMENTAL_PROFILER_NODES)
 
 
+class QuizQuestionSchema(BaseModel):
+    """Single multiple-choice question generated for a lesson."""
+    question: str = Field(description=prompts.QUIZ_QUESTION_TEXT)
+    options: List[str] = Field(description=prompts.QUIZ_QUESTION_OPTIONS)
+    correct_index: int = Field(description=prompts.QUIZ_QUESTION_CORRECT_INDEX)
+    explanation: str = Field(description=prompts.QUIZ_QUESTION_EXPLANATION)
+    concept: str = Field(default="", description=prompts.QUIZ_QUESTION_CONCEPT)
+    difficulty: str = Field(default="متوسط", description=prompts.QUIZ_QUESTION_DIFFICULTY)
+
+
+class SessionQuizSchema(BaseModel):
+    """Structured output for an AI-generated session multiple-choice quiz."""
+    questions: List[QuizQuestionSchema] = Field(description=prompts.QUIZ_QUESTIONS_LIST)
+
+
 # ==========================================
 # 2. HTTP ENDPOINTS INPUTS / OUTPUTS
 # ==========================================
@@ -315,3 +330,9 @@ class OutlineChapterEdit(BaseModel):
 class CourseOutlineUpdate(BaseModel):
     """API payload for hand-editing a course's full chapter/session outline."""
     chapters: List[OutlineChapterEdit]
+
+
+class QuizSubmitRequest(BaseModel):
+    """API payload for submitting user answers to a session quiz."""
+    quiz_id: int
+    answers: List[int]

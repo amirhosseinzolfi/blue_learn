@@ -263,3 +263,39 @@ class CourseRating(Base):
     course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
     rating = Column(Integer, nullable=False)  # 1..5
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class SessionQuiz(Base):
+    """
+    Stores an AI-generated multiple-choice quiz for a specific outline item (session).
+    Cached per (user_id, item_id) so reopening the quiz does not re-call the LLM unless regenerated.
+    """
+    __tablename__ = "session_quizzes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
+    item_id = Column(Integer, ForeignKey("outline_items.id"), index=True, nullable=False)
+    questions_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class QuizAttempt(Base):
+    """
+    Stores a user's graded submission for a session quiz.
+    Feeds into user profile stats and the cognitive profiler / knowledge graph.
+    """
+    __tablename__ = "quiz_attempts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
+    item_id = Column(Integer, ForeignKey("outline_items.id"), index=True, nullable=False)
+    quiz_id = Column(Integer, ForeignKey("session_quizzes.id"), nullable=True)
+    answers_json = Column(Text, nullable=False)
+    correct_count = Column(Integer, nullable=False, default=0)
+    total_questions = Column(Integer, nullable=False, default=0)
+    score_percent = Column(Float, nullable=False, default=0.0)
+    strong_concepts_json = Column(Text, default="[]")
+    weak_concepts_json = Column(Text, default="[]")
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
