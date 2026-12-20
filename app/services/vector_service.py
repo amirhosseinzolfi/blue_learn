@@ -5,11 +5,7 @@ import time
 from typing import List, Optional
 from langchain_core.embeddings import Embeddings
 from langchain_openai import OpenAIEmbeddings
-<<<<<<< HEAD
 from app.config import settings, get_env_api_key, get_env_base_url
-=======
-from app.config import settings
->>>>>>> 3b8093f3fdc3b733b0cde56689d16a9e9cf6f8f5
 from app.logger import logger
 
 try:
@@ -22,7 +18,6 @@ _ollama_available = OllamaEmbeddings is not None
 class DynamicFallbackEmbeddings(Embeddings):
     """
     Attempts Ollama embeddings first (if installed/running); falls back to
-<<<<<<< HEAD
     OpenAI-compatible AvalAI embeddings using user key first, then .env AVALAI_API_KEY.
     """
     def __init__(self, google_api_key: Optional[str] = None):
@@ -31,18 +26,6 @@ class DynamicFallbackEmbeddings(Embeddings):
         self.base_url = get_env_base_url()
         self.ollama_model = "nomic-embed-text-v2-moe:latest"
         self.avalai_model = os.getenv("AVALAI_EMBEDDING_MODEL", settings.avalai_embedding_model or "text-embedding-3-small")
-=======
-    OpenAI-compatible AvalAI embeddings using user key or AVALAI_API_KEY.
-    """
-    def __init__(self, google_api_key: Optional[str] = None):
-        self.api_key = (
-            (google_api_key.strip() if google_api_key and google_api_key.strip() else None)
-            or (os.getenv("AVALAI_API_KEY") or settings.avalai_api_key or "").strip()
-        )
-        self.base_url = (os.getenv("AVALAI_BASE_URL") or settings.avalai_base_url or "https://api.avalai.ir/v1").strip()
-        self.ollama_model = "nomic-embed-text-v2-moe:latest"
-        self.avalai_model = os.getenv("AVALAI_EMBEDDING_MODEL", "text-embedding-3-small")
->>>>>>> 3b8093f3fdc3b733b0cde56689d16a9e9cf6f8f5
 
     def _get_ollama(self):
         if OllamaEmbeddings is None:

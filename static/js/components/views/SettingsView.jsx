@@ -431,41 +431,9 @@ function SettingsView({ settings, setSettings, settingsMeta, onSave, saved, savi
 
                                     {renderTextInput('education', 'تحصیلات یا حوزه کاری', 'text', 'مثال: دانشجوی مهندسی کامپیوتر')}
 
-<<<<<<< HEAD
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                                         {renderTextarea('background_experience', 'تجربیات و مهارت‌ها', 'تخصص‌ها و علاقه‌مندی‌های خود را خلاصه بنویسید...')}
-                                        {renderTextarea('additional_info', 'نکات تکمیلی برای هوش مصنوعی', 'سبک یادگیری مورد علاقه یا اهداف خاص خود را مشخص کنید...')}
-=======
-                                        {sectionDivider('کلیدهای دسترسی')}
-
-                                        {inputField('google_api_key', 'کلید AvalAI API (اختیاری در صورت تنظیم در سرور)', 'password', 'aa-...', 'اگر خالی باشد از AVALAI_API_KEY در محیط سرور استفاده میشود.', 'ltr')}
-                                        {inputField('image_api_key', 'کلید API اختصاصی تصویر (اختیاری)', 'password', 'اگر خالی باشد از کلید AvalAI بالا استفاده میشود...', '', 'ltr')}
-
-                                        {sectionDivider('مدلهای متنی')}
-
-                                        {inputField('content_model', 'مدل تولید محتوای دوره', 'text', 'gpt-4o-mini', 'برای نوشتن محتوای جلسات و سرفصلها استفاده میشود.', 'ltr')}
-                                        {inputField('coach_model', 'مدل مربی هوشمند', 'text', 'gpt-4o-mini', 'برای دستیار جلسه و مربی طراحی دوره استفاده میشود.', 'ltr')}
-                                        {inputField('knowledge_model', 'مدل پایگاه دانش', 'text', 'gpt-4o-mini', 'برای بهروزرسانی پروفایل شناختی و گراف دانش استفاده میشود.', 'ltr')}
-
-                                        {sectionDivider('تولید تصویر')}
-
-                                        {inputField('image_model', 'مدل تولید تصویر', 'text', 'dall-e-3', 'مدل تصویر AvalAI برای ساخت کاور جلسات و دورهها.', 'ltr')}
-
-                                        <div className="group flex items-start gap-4 mt-2 p-4 rounded-2xl bg-white/[0.02] border border-white/[0.04]">
-                                            <input
-                                                type="checkbox"
-                                                id="auto_generate_covers"
-                                                checked={settings.auto_generate_covers || false}
-                                                onChange={(e) => setSettings(s => ({ ...s, auto_generate_covers: e.target.checked }))}
-                                                className="w-5 h-5 mt-0.5 rounded border-purple-900/50 bg-dark-lightest text-primary focus:ring-primary focus:ring-offset-dark-lighter transition-all"
-                                            />
-                                            <div>
-                                                <label htmlFor="auto_generate_covers" className="block text-[13px] font-bold text-slate-300 mb-1 cursor-pointer select-none">تولید خودکار تصویر کاور جلسات</label>
-                                                <p className="text-[11px] text-slate-500 leading-relaxed">با فعالسازی، هنگام تألیف هر جلسه توسط هوش مصنوعی، یک کاور ۱۶:۹ اختصاصی نیز تولید و درج میشود.</p>
-                                            </div>
-                                        </div>
->>>>>>> 3b8093f3fdc3b733b0cde56689d16a9e9cf6f8f5
-                                    </div>
+                                        {renderTextarea('additional_info', 'نکات تکمیلی برای هوش مصنوعی', 'سبک یادگیری مورد علاقه یا اهداف خاص خود را مشخص کنید...')}                                    </div>
                                 </div>
                             )}
                         </div>

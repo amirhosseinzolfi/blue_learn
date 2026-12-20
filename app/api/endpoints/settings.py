@@ -3,11 +3,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app import models, database
-<<<<<<< HEAD
 from app.config import get_env_api_key
-=======
-from app.config import settings as app_settings
->>>>>>> 3b8093f3fdc3b733b0cde56689d16a9e9cf6f8f5
 from app.schemas import SettingsSchema
 from app.api.endpoints.auth import get_current_user
 from app.services.settings_service import (
@@ -18,16 +14,6 @@ from app.services.settings_service import (
 
 router = APIRouter()
 
-<<<<<<< HEAD
-=======
-DEFAULTS = {
-    "content_model":        os.getenv("AVALAI_CONTENT_MODEL", "gpt-4o-mini"),
-    "coach_model":          os.getenv("AVALAI_COACH_MODEL", "gpt-4o-mini"),
-    "knowledge_model":      os.getenv("AVALAI_KNOWLEDGE_MODEL", "gpt-4o-mini"),
-    "image_model":          os.getenv("AVALAI_IMAGE_MODEL", "dall-e-3"),
-    "auto_generate_covers": False,
-}
->>>>>>> 3b8093f3fdc3b733b0cde56689d16a9e9cf6f8f5
 
 def _serialize_settings(us: models.UserSettings) -> dict:
     defaults = get_default_settings()
@@ -64,7 +50,6 @@ def api_key_status(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-<<<<<<< HEAD
     """Returns whether the current user has an API key configured (per-user DB key first, then .env AVALAI_API_KEY)."""
     us = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
     user_key = (us.gemini_api_key or "").strip() if us else ""
@@ -76,13 +61,6 @@ def api_key_status(
         "has_env_api_key": bool(env_key),
         "source": source,
     }
-=======
-    """Returns whether the current user has an API key configured (per-user or AVALAI_API_KEY)."""
-    us = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
-    env_key = os.getenv("AVALAI_API_KEY") or app_settings.avalai_api_key
-    has_key = bool((us and us.gemini_api_key and us.gemini_api_key.strip()) or (env_key and env_key.strip()))
-    return {"has_api_key": has_key}
->>>>>>> 3b8093f3fdc3b733b0cde56689d16a9e9cf6f8f5
 
 
 @router.get("/settings")
