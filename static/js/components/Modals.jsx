@@ -447,8 +447,483 @@ function ChatModal({
     );
 }
 
+// ─── Minimal Smart Coach Input Box (with @ mention, image & voice) ─────────
+function CoachInputBox({
+    input,
+    setInput,
+    selectedAction,
+    setSelectedAction,
+    attachedMedia = [],
+    setAttachedMedia,
+    isLoading,
+    onSend,
+    vColor,
+    size = 'compact'
+}) {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const [highlightIdx, setHighlightIdx] = useState(0);
+    const [isRecording, setIsRecording] = useState(false);
+    const [recordingSeconds, setRecordingSeconds] = useState(0);
+    const textareaRef = useRef(null);
+    const wrapperRef = useRef(null);
+    const imageInputRef = useRef(null);
+    const mediaRecorderRef = useRef(null);
+    const audioChunksRef = useRef([]);
+    const recordTimerRef = useRef(null);
+    const cancelRecordRef = useRef(false);
+
+    const isLarge = size === 'large';
+
+    React.useEffect(() => {
+        return () => {
+            if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+                cancelRecordRef.current = true;
+                mediaRecorderRef.current.stop();
+            }
+        };
+    }, []);
+
+    const handleImageSelect = (e) => {
+        const files = Array.from(e.target.files || []);
+        files.forEach(file => {
+            if (!file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                if (setAttachedMedia) {
+                    setAttachedMedia(prev => [
+                        ...prev,
+                        { id: Date.now() + Math.random(), type: 'image', name: file.name, data: reader.result }
+                    ]);
+                }
+            };
+            reader.readAsDataURL(file);
+        });
+        if (imageInputRef.current) imageInputRef.current.value = '';
+        setTimeout(() => textareaRef.current?.focus(), 0);
+    };
+
+    const removeMedia = (id) => {
+        if (setAttachedMedia) {
+            setAttachedMedia(prev => prev.filter(m => m.id !== id));
+        }
+    };
+
+    const startRecording = async () => {
+        if (isLoading || isRecording) return;
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+                ? 'audio/webm;codecs=opus'
+                : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+            const recorder = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+            mediaRecorderRef.current = recorder;
+            audioChunksRef.current = [];
+            cancelRecordRef.current = false;
+
+            let recordedSecs = 0;
+            recorder.ondataavailable = (ev) => {
+                if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+            };
+            recorder.onstop = () => {
+                stream.getTracks().forEach(t => t.stop());
+                if (recordTimerRef.current) {
+                    clearInterval(recordTimerRef.current);
+                    recordTimerRef.current = null;
+                }
+                setIsRecording(false);
+                if (cancelRecordRef.current || audioChunksRef.current.length === 0) return;
+
+                const blobMime = recorder.mimeType || 'audio/webm';
+                const audioBlob = new Blob(audioChunksRef.current, { type: blobMime });
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    if (setAttachedMedia) {
+                        setAttachedMedia(prev => [
+                            ...prev,
+                            { id: Date.now() + Math.random(), type: 'audio', duration: recordedSecs, name: `پیام صوتی`, data: reader.result }
+                        ]);
+                    }
+                    setTimeout(() => textareaRef.current?.focus(), 0);
+                };
+                reader.readAsDataURL(audioBlob);
+            };
+
+            recorder.start();
+            setIsRecording(true);
+            setRecordingSeconds(0);
+            recordTimerRef.current = setInterval(() => {
+                recordedSecs += 1;
+                setRecordingSeconds(recordedSecs);
+            }, 1000);
+        } catch (err) {
+            console.error('Microphone access error:', err);
+            alert('امکان دسترسی به میکروفون وجود ندارد. لطفاً مجوز میکروفون را بررسی کنید.');
+        }
+    };
+
+    const stopRecording = (cancel = false) => {
+        cancelRecordRef.current = cancel;
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+            mediaRecorderRef.current.stop();
+        } else {
+            if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+            setIsRecording(false);
+        }
+    };
+
+    const formatRecTime = (secs) => {
+        const m = Math.floor(secs / 60).toString().padStart(2, '0');
+        const s = (secs % 60).toString().padStart(2, '0');
+        return `${m}:${s}`;
+    };
+
+    const filteredActions = COACH_ACTIONS.filter(a => {
+        if (!query) return true;
+        const q = query.toLowerCase();
+        return (
+            a.command.toLowerCase().includes(q) ||
+            a.label.toLowerCase().includes(q) ||
+            a.id.toLowerCase().includes(q)
+        );
+    });
+
+    React.useEffect(() => {
+        const handleClickOutside = (e) => {
+            if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+                setMenuOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
+
+    React.useEffect(() => {
+        if (highlightIdx >= filteredActions.length) setHighlightIdx(0);
+    }, [filteredActions.length]);
+
+    // Auto-resize textarea smoothly (expands up to 2x previous max height)
+    React.useEffect(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        const maxH = isLarge ? 320 : 224;
+        el.style.height = Math.min(el.scrollHeight, maxH) + 'px';
+    }, [input, isLarge]);
+
+    const handleTextChange = (e) => {
+        const val = e.target.value;
+        setInput(val);
+
+        // Detect `@query` right before cursor
+        const cursor = e.target.selectionStart ?? val.length;
+        const beforeCursor = val.slice(0, cursor);
+        const match = beforeCursor.match(/(?:^|\s)@([^\s]*)$/);
+        if (match) {
+            setQuery(match[1] || '');
+            setMenuOpen(true);
+            setHighlightIdx(0);
+        } else if (menuOpen && query !== null) {
+            setMenuOpen(false);
+            setQuery('');
+        }
+    };
+
+    const selectAction = (action) => {
+        // Strip trailing `@query` if user opened via typing `@`
+        const el = textareaRef.current;
+        const cursor = el?.selectionStart ?? input.length;
+        const before = input.slice(0, cursor);
+        const after = input.slice(cursor);
+        const cleanedBefore = before.replace(/(?:^|\s)@[^\s]*$/, (m) => (m.startsWith(' ') ? ' ' : ''));
+        setInput((cleanedBefore + after).replace(/^\s+/, ''));
+
+        setSelectedAction(action);
+        setMenuOpen(false);
+        setQuery('');
+        setTimeout(() => textareaRef.current?.focus(), 0);
+    };
+
+    const triggerSend = () => {
+        if (isLoading || isRecording) return;
+        if (!input.trim() && !selectedAction && attachedMedia.length === 0) return;
+        setMenuOpen(false);
+        setQuery('');
+        onSend();
+    };
+
+    const handleKeyDown = (e) => {
+        if (menuOpen && filteredActions.length > 0) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setHighlightIdx(i => (i + 1) % filteredActions.length);
+                return;
+            }
+            if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setHighlightIdx(i => (i - 1 + filteredActions.length) % filteredActions.length);
+                return;
+            }
+            if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault();
+                selectAction(filteredActions[highlightIdx]);
+                return;
+            }
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                setMenuOpen(false);
+                return;
+            }
+        }
+
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            triggerSend();
+        } else if (e.key === 'Backspace' && !input && selectedAction) {
+            setSelectedAction(null);
+        }
+    };
+
+    const canSend = !isLoading && !isRecording && (Boolean(input.trim()) || Boolean(selectedAction) || attachedMedia.length > 0);
+    const activePlaceholder = selectedAction
+        ? selectedAction.placeholder
+        : 'سوال خود را بپرسید یا @ را تایپ کنید...';
+    const SelectedIcon = selectedAction ? (window.Icons[selectedAction.icon] || Sparkles) : null;
+
+    return (
+        <div ref={wrapperRef} className="relative w-full">
+            {/* Minimal Glassmorphic Action Popover */}
+            {menuOpen && (
+                <div className={`absolute bottom-full mb-2.5 right-0 left-0 z-40 bg-[#141120]/95 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-[0_18px_50px_rgba(0,0,0,0.75)] overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-150 ${isLarge ? 'max-w-md' : ''}`}>
+                    <div className="px-3.5 py-2 border-b border-white/[0.05] flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
+                            <Sparkles size={12} className="text-primary" />
+                            دستورات هوشمند مربی
+                        </span>
+                        <span className="text-[10px] text-slate-500">انتخاب با کلیک یا Enter</span>
+                    </div>
+                    <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                        {filteredActions.length === 0 ? (
+                            <div className="px-3 py-4 text-center text-xs text-slate-500">دستوری پیدا نشد</div>
+                        ) : (
+                            filteredActions.map((act, idx) => {
+                                const IconComp = window.Icons[act.icon] || Sparkles;
+                                const isActive = idx === highlightIdx;
+                                return (
+                                    <button
+                                        key={act.id}
+                                        type="button"
+                                        onMouseEnter={() => setHighlightIdx(idx)}
+                                        onClick={() => selectAction(act)}
+                                        className={`w-full text-right px-3 py-2 rounded-xl flex items-center gap-3 transition-all ${
+                                            isActive
+                                                ? 'bg-primary/15 text-white'
+                                                : 'text-slate-300 hover:bg-white/[0.04]'
+                                        }`}
+                                    >
+                                        <span className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${act.accent}`}>
+                                            <IconComp size={14} />
+                                        </span>
+                                        <span className="flex-1 min-w-0">
+                                            <span className="block text-xs font-bold truncate">{act.label}</span>
+                                            <span className="block text-[11px] text-slate-400/90 truncate mt-0.5">{act.shortDesc}</span>
+                                        </span>
+                                    </button>
+                                );
+                            })
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* Unified Minimal Two-Row Input Container (RTL) */}
+            <form
+                onSubmit={(e) => { e.preventDefault(); triggerSend(); }}
+                className={`bg-dark-lightest/55 border border-white/[0.07] focus-within:border-primary/45 focus-within:bg-dark-lightest/75 transition-all ${
+                    isLarge ? 'rounded-[1.35rem] px-3.5 pt-2.5 pb-2' : 'rounded-2xl px-3 pt-2 pb-1.5'
+                }`}
+            >
+                <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleImageSelect}
+                    className="hidden"
+                />
+
+                {/* Selected Action & Media Attachments Strip */}
+                {(selectedAction || attachedMedia.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                        {selectedAction && (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${selectedAction.accent}`}>
+                                {SelectedIcon && <SelectedIcon size={12} />}
+                                <span>{selectedAction.command}</span>
+                                <span className="opacity-70 font-normal hidden sm:inline">· {selectedAction.label}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedAction(null)}
+                                    className="mr-0.5 hover:text-white transition-colors"
+                                    title="حذف دستور"
+                                >
+                                    <X size={11} />
+                                </button>
+                            </span>
+                        )}
+                        {attachedMedia.map(item => (
+                            item.type === 'image' ? (
+                                <div key={item.id} className="relative group/img w-10 h-10 rounded-lg overflow-hidden border border-white/10 shrink-0">
+                                    <img src={item.data} alt={item.name} className="w-full h-full object-cover" />
+                                    <button
+                                        type="button"
+                                        onClick={() => removeMedia(item.id)}
+                                        className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center opacity-80 group-hover/img:opacity-100 hover:bg-red-500 transition-all"
+                                        title="حذف تصویر"
+                                    >
+                                        <X size={10} />
+                                    </button>
+                                </div>
+                            ) : (
+                                <span key={item.id} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border border-primary/25 bg-primary/10 text-primary text-[11px] font-medium">
+                                    <MicIcon size={12} />
+                                    <span>پیام صوتی{item.duration ? ` · ${formatRecTime(item.duration)}` : ''}</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => removeMedia(item.id)}
+                                        className="hover:text-white transition-colors"
+                                        title="حذف صدا"
+                                    >
+                                        <X size={11} />
+                                    </button>
+                                </span>
+                            )
+                        ))}
+                    </div>
+                )}
+
+                {isRecording ? (
+                    /* Modern Minimal Inline Voice Recording Bar */
+                    <div className="flex items-center justify-between gap-2 py-1.5 px-0.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="relative flex h-2.5 w-2.5 shrink-0">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
+                            </span>
+                            <span className="text-xs font-mono text-rose-300 font-semibold tabular-nums">{formatRecTime(recordingSeconds)}</span>
+                            <div className="flex items-center gap-0.5 h-4" aria-hidden="true">
+                                <span className="w-0.5 h-2 bg-rose-400/70 rounded-full animate-pulse" />
+                                <span className="w-0.5 h-3.5 bg-rose-400/90 rounded-full animate-pulse [animation-delay:150ms]" />
+                                <span className="w-0.5 h-2.5 bg-rose-400/80 rounded-full animate-pulse [animation-delay:300ms]" />
+                                <span className="w-0.5 h-4 bg-rose-400 rounded-full animate-pulse [animation-delay:450ms]" />
+                                <span className="w-0.5 h-2 bg-rose-400/70 rounded-full animate-pulse [animation-delay:600ms]" />
+                            </div>
+                            <span className="text-[11px] text-slate-400 truncate hidden sm:inline">در حال ضبط...</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => stopRecording(true)}
+                                title="لغو ضبط"
+                                className="h-7 px-2 rounded-full text-[11px] text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-all flex items-center gap-1"
+                            >
+                                <X size={13} />
+                                <span>لغو</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => stopRecording(false)}
+                                title="توقف و پیوست صدا"
+                                className="h-7 px-2.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-300 text-[11px] font-semibold transition-all flex items-center gap-1.5"
+                            >
+                                <span className="w-2 h-2 rounded-[2px] bg-rose-400" />
+                                <span>توقف</span>
+                            </button>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        {/* Full-width Expanding Textarea */}
+                        <textarea
+                            ref={textareaRef}
+                            rows={1}
+                            value={input}
+                            onChange={handleTextChange}
+                            onKeyDown={handleKeyDown}
+                            placeholder={activePlaceholder}
+                            disabled={isLoading}
+                            className={`w-full bg-transparent text-white placeholder:text-slate-500 focus:outline-none resize-none overflow-y-auto py-0.5 ${
+                                isLarge ? 'text-[15px] leading-normal min-h-[28px]' : 'text-[13px] leading-snug min-h-[24px]'
+                            }`}
+                        />
+
+                        {/* Minimal Bottom Action Bar (RTL: + & @ on right, Mic & ← send on left) */}
+                        <div className="flex items-center justify-between pt-1">
+                            <div className="flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => imageInputRef.current?.click()}
+                                    disabled={isLoading}
+                                    title="افزودن تصویر"
+                                    className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-all"
+                                >
+                                    <Plus size={15} />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setQuery('');
+                                        setMenuOpen(o => !o);
+                                        textareaRef.current?.focus();
+                                    }}
+                                    disabled={isLoading}
+                                    title="دستورات هوشمند (@)"
+                                    className={`h-6 px-1.5 rounded-full flex items-center gap-1 text-[11px] transition-all ${
+                                        menuOpen || selectedAction
+                                            ? 'bg-primary/15 text-primary'
+                                            : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
+                                    }`}
+                                >
+                                    <span className="text-xs font-bold leading-none">@</span>
+                                    <span className="text-[11px] font-medium">دستورات</span>
+                                </button>
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={startRecording}
+                                    disabled={isLoading}
+                                    title="ضبط پیام صوتی"
+                                    className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-all"
+                                >
+                                    <MicIcon size={15} />
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={!canSend}
+                                    title="ارسال"
+                                    className={`shrink-0 rounded-full flex items-center justify-center transition-all ${
+                                        isLarge ? 'w-8 h-8' : 'w-7 h-7'
+                                    } ${
+                                        canSend
+                                            ? `bg-gradient-to-r ${vColor.classes.from} ${vColor.classes.to} text-white shadow-md hover:brightness-110 active:scale-95`
+                                            : 'bg-white/[0.07] text-slate-500 cursor-not-allowed'
+                                    }`}
+                                >
+                                    <ArrowLeftIcon size={isLarge ? 16 : 14} />
+                                </button>
+                            </div>
+                        </div>
+                    </>
+                )}
+            </form>
+        </div>
+    );
+}
+
 // ─── Full-Screen Coach Chat Modal ──────────────────────────────────────────
-function CoachFullScreenModal({ messages, input, setInput, isLoading, onSend, onMinimize, onClose, viewingItem, courseColor }) {
+function CoachFullScreenModal({ messages, input, setInput, selectedAction, setSelectedAction, attachedMedia, setAttachedMedia, isLoading, onSend, onMinimize, onClose, viewingItem, courseColor }) {
     const scrollRef = useRef(null);
     const vColor = courseColor;
     const prevLenRef = useRef(messages.length);
@@ -489,11 +964,45 @@ function CoachFullScreenModal({ messages, input, setInput, isLoading, onSend, on
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-6 md:p-10 space-y-8 scroll-smooth" ref={scrollRef}>
+                    {messages.length === 0 && (
+                        <div className="h-full flex flex-col items-center justify-center text-center py-10">
+                            <p className="text-sm text-slate-400 mb-4">برای شروع یکی از گزینه‌های سریع را انتخاب کنید یا <span className="text-primary font-mono">@</span> بزنید:</p>
+                            <div className="flex flex-wrap justify-center gap-2 max-w-xl">
+                                {COACH_ACTIONS.map(act => {
+                                    const IconComp = window.Icons[act.icon] || Sparkles;
+                                    return (
+                                        <button
+                                            key={act.id}
+                                            type="button"
+                                            onClick={() => setSelectedAction(act)}
+                                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all hover:scale-105 ${act.accent}`}
+                                        >
+                                            <IconComp size={13} />
+                                            <span>{act.label}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
                     {messages.map((msg, idx) => (
                         <div key={idx} className="flex flex-col w-full">
                             {msg.role === 'user' ? (
-                                <div className={`bg-dark-lightest/50 text-slate-100 px-8 py-5 rounded-[2rem] rounded-tr-sm max-w-[80%] border ${vColor.classes.border} shadow-lg ml-auto text-xl leading-relaxed`}>
-                                    {msg.content}
+                                <div className={`bg-dark-lightest/50 text-slate-100 px-8 py-5 rounded-[2rem] rounded-tr-sm max-w-[80%] border ${vColor.classes.border} shadow-lg ml-auto text-lg leading-relaxed whitespace-pre-wrap space-y-2.5`}>
+                                    {msg.images && msg.images.length > 0 && (
+                                        <div className="flex flex-wrap gap-2">
+                                            {msg.images.map((src, i) => (
+                                                <img key={i} src={src} alt="تصویر ارسالی" className="max-h-48 rounded-xl border border-white/10 object-cover" />
+                                            ))}
+                                        </div>
+                                    )}
+                                    {msg.audio && msg.audio.length > 0 && (
+                                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/15 text-primary text-xs font-medium">
+                                            <MicIcon size={13} />
+                                            <span>پیام صوتی پیوست شد</span>
+                                        </div>
+                                    )}
+                                    {msg.content && <div>{msg.content}</div>}
                                 </div>
                             ) : (
                                 <div className={`text-slate-200 w-full text-lg leading-relaxed py-4 pr-6 border-r-[3px] ${vColor.classes.border}`}>
@@ -510,18 +1019,21 @@ function CoachFullScreenModal({ messages, input, setInput, isLoading, onSend, on
                     )}
                 </div>
 
-                <div className="p-6 md:p-10 bg-dark-lighter border-t border-purple-900/30 shrink-0">
-                    <form onSubmit={(e) => { e.preventDefault(); onSend(); }} className="flex gap-4 relative max-w-4xl mx-auto">
-                        <input
-                            type="text" value={input} onChange={(e) => setInput(e.target.value)}
-                            placeholder="سوال خود را بپرسید..."
-                            className="flex-1 bg-dark-lightest border border-purple-900/50 rounded-3xl px-8 py-6 pr-20 text-xl text-white focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all shadow-2xl shadow-black/50"
-                            disabled={isLoading}
+                <div className="p-5 md:p-7 bg-dark-lighter border-t border-purple-900/30 shrink-0">
+                    <div className="max-w-4xl mx-auto">
+                        <CoachInputBox
+                            input={input}
+                            setInput={setInput}
+                            selectedAction={selectedAction}
+                            setSelectedAction={setSelectedAction}
+                            attachedMedia={attachedMedia}
+                            setAttachedMedia={setAttachedMedia}
+                            isLoading={isLoading}
+                            onSend={onSend}
+                            vColor={vColor}
+                            size="large"
                         />
-                        <button type="submit" disabled={isLoading || !input.trim()} className={`absolute right-3 top-3 bottom-3 bg-gradient-to-r ${vColor.classes.from} ${vColor.classes.to} hover:brightness-110 disabled:opacity-50 text-white w-16 rounded-2xl transition-all flex items-center justify-center shadow-xl`}>
-                            <Send size={28} className="rotate-180" />
-                        </button>
-                    </form>
+                    </div>
                 </div>
             </div>
         </div>

@@ -142,9 +142,17 @@ def chat_coach_endpoint(
     if not course or not item or item.course_id != course.id:
         raise HTTPException(status_code=404, detail="Course or Item not found")
         
-    user_input = request.message
+    user_input = (request.message or "").strip()
     if not user_input and request.messages:
-        user_input = request.messages[-1].content
+        user_input = (request.messages[-1].content or "").strip()
+
+    if not user_input:
+        media_labels = []
+        if request.images:
+            media_labels.append("تصویر")
+        if request.audio:
+            media_labels.append("پیام صوتی")
+        user_input = f"[{' و '.join(media_labels)} ارسال شد]" if media_labels else ""
         
     # Save user message to database
     user_msg = models.CourseChatMessage(course_id=course.id, role="user", content=user_input or "")
@@ -153,12 +161,13 @@ def chat_coach_endpoint(
     # Log Learning Event
     user_profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == current_user.id).first()
     if user_profile:
+        event_type = f"smart_coach_{request.action}" if request.action else "smart_coach_interaction"
         event = models.LearningEventLog(
             user_id=user_profile.id,
-            event_type="smart_coach_interaction",
+            event_type=event_type,
             course_title=course.title,
             session_title=item.title,
-            raw_interaction_text=f"User asked: {user_input}"
+            raw_interaction_text=f"User asked ({request.action or 'chat'}): {user_input}"
         )
         db.add(event)
         
@@ -221,6 +230,48 @@ def chat_coach_endpoint(
         for i in course.items
     ]
 
+    # Build rich full-user profile context only when personalization action is requested
+    personalization_context = None
+    if request.action == "personalization":
+        parts = []
+        if user_settings:
+            parts.append(
+                f"- Name: {user_settings.name or current_user.username}\n"
+                f"- Age: {user_settings.age or 'N/A'}\n"
+                f"- Education/Job: {user_settings.education or 'N/A'}\n"
+                f"- Background & Experience: {user_settings.background_experience or 'N/A'}\n"
+                f"- Additional Notes: {user_settings.additional_info or 'N/A'}"
+            )
+        if user_profile:
+            if user_profile.primary_goals:
+                parts.append(f"- Primary Goals: {user_profile.primary_goals}")
+            cp = user_profile.cognitive_profile
+            if cp:
+                def _safe_list(raw):
+                    try:
+                        return json.loads(raw) if raw else []
+                    except Exception:
+                        return []
+                strengths = _safe_list(cp.strength_areas_json)
+                interests = _safe_list(cp.interests_json)
+                parts.append(
+                    f"- Learning Style: {cp.learning_style_summary or 'N/A'}\n"
+                    f"- Learner Personality: {cp.personality_summary or 'N/A'}\n"
+                    f"- Strength Areas: {', '.join(strengths) if strengths else 'N/A'}\n"
+                    f"- Interests: {', '.join(interests) if interests else 'N/A'}"
+                )
+            top_nodes = (
+                db.query(models.KnowledgeNode)
+                .filter(models.KnowledgeNode.user_id == user_profile.id)
+                .order_by(models.KnowledgeNode.mastery_score.desc())
+                .limit(12)
+                .all()
+            )
+            if top_nodes:
+                nodes_str = ", ".join([f"{n.concept} ({int((n.mastery_score or 0) * 100)}%)" for n in top_nodes])
+                parts.append(f"- Known Concepts (Knowledge Graph): {nodes_str}")
+        personalization_context = "\n".join(parts) if parts else user_info
+
     # Initiate conversational generator stream
     generator = agent_service.chat_coach_stream(
         messages=messages_dict,
@@ -239,7 +290,11 @@ def chat_coach_endpoint(
         prerequisites=prerequisites,
         target_user=course.target_user_summary,
         api_key=user_api_key,
-        coach_model=user_coach_model
+        coach_model=user_coach_model,
+        action=request.action,
+        personalization_context=personalization_context,
+        images=request.images,
+        audio=request.audio
     )
     
     def stream_wrapper(captured_api_key=user_api_key, captured_coach_model=user_coach_model):

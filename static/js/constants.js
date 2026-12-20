@@ -25,3 +25,78 @@ const formatTime = (seconds) => {
     if (m > 0) return `${m} دقیقه و ${s} ثانیه`;
     return `${s} ثانیه`;
 };
+
+const COACH_ACTIONS = [
+    {
+        id: 'personalization',
+        command: '@شخصی‌سازی',
+        label: 'شخصی‌سازی برای من',
+        shortDesc: 'توضیح، مثال و سناریوی اختصاصی بر اساس پروفایل و اهداف شما',
+        placeholder: 'نیاز یا موقعیت خاص خودتان را بنویسید (یا مستقیم بفرستید)...',
+        icon: 'User',
+        accent: 'text-fuchsia-400 bg-fuchsia-500/15 border-fuchsia-500/25'
+    },
+    {
+        id: 'explain_more',
+        command: '@توضیح_بیشتر',
+        label: 'توضیح عمیق و کامل',
+        shortDesc: 'تشریح گسترده، دقیق و گام‌به‌گام مفهوم یا کل جلسه',
+        placeholder: 'مفهوم یا بخشی که می‌خواهید عمیق‌تر باز شود را بنویسید (یا مستقیم بفرستید)...',
+        icon: 'BookOpen',
+        accent: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25'
+    },
+    {
+        id: 'practice',
+        command: '@تمرین',
+        label: 'تمرین و ارزیابی',
+        shortDesc: 'کمک به حل تمرین یا بررسی و نمره‌دهی پاسخ شما',
+        placeholder: 'پاسخ تمرین خود را بنویسید، یا بدون متن بفرستید تا راهنمایی‌تان کنم...',
+        icon: 'Target',
+        accent: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25'
+    },
+    {
+        id: 'exam',
+        command: '@آزمون',
+        label: 'گرفتن آزمون',
+        shortDesc: 'طراحی آزمون ۴ سوالی از این جلسه و تصحیح پاسخ',
+        placeholder: 'مستقیم بفرستید تا آزمون شروع شود، یا پاسخ‌هایتان را بنویسید...',
+        icon: 'CheckCircle',
+        accent: 'text-amber-400 bg-amber-500/15 border-amber-500/25'
+    },
+    {
+        id: 'summarize',
+        command: '@خلاصه',
+        label: 'خلاصه جلسه',
+        shortDesc: 'جمع‌بندی نکات کلیدی و چک‌لیست مرور',
+        placeholder: 'مستقیم بفرستید برای خلاصه کامل، یا بخش خاصی را بنویسید...',
+        icon: 'FileText',
+        accent: 'text-sky-400 bg-sky-500/15 border-sky-500/25'
+    },
+    {
+        id: 'simplify',
+        command: '@ساده',
+        label: 'توضیح ساده',
+        shortDesc: 'بیان روان مفاهیم سخت با مثال‌های ملموس',
+        placeholder: 'مفهومی که برایتان گنگ است را بنویسید (یا مستقیم بفرستید)...',
+        icon: 'Sparkles',
+        accent: 'text-purple-400 bg-purple-500/15 border-purple-500/25'
+    },
+    {
+        id: 'flashcards',
+        command: '@مرور',
+        label: 'فلش‌کارت مرور',
+        shortDesc: '۵ کارت پرسش و پاسخ سریع برای تثبیت حافظه',
+        placeholder: 'مستقیم بفرستید برای دریافت فلش‌کارت‌های این جلسه...',
+        icon: 'Zap',
+        accent: 'text-pink-400 bg-pink-500/15 border-pink-500/25'
+    },
+    {
+        id: 'apply',
+        command: '@کاربرد',
+        label: 'کاربرد واقعی',
+        shortDesc: 'کاربرد عملی در پروژه و ارتباط با کل دوره',
+        placeholder: 'سناریوی مدنظرتان را بنویسید (یا مستقیم بفرستید)...',
+        icon: 'Layers',
+        accent: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25'
+    }
+];
