@@ -60,6 +60,8 @@ function App() {
     const [isCoachFullScreen, setIsCoachFullScreen] = useState(false);
     const [coachMessages, setCoachMessages] = useState([]);
     const [coachInput, setCoachInput] = useState('');
+    const [selectedCoachAction, setSelectedCoachAction] = useState(null);
+    const [coachAttachedMedia, setCoachAttachedMedia] = useState([]);
     const [isCoachLoading, setIsCoachLoading] = useState(false);
     const [openChapters, setOpenChapters] = useState({});
     const [isSessionMenuOpen, setIsSessionMenuOpen] = useState(false);
@@ -564,10 +566,22 @@ function App() {
     };
 
     const sendCoachMessage = async () => {
-        if (!coachInput.trim() || isCoachLoading || !selectedCourse || !viewingItem) return;
-        const msg = coachInput;
-        setCoachMessages(p => [...p, { role: 'user', content: msg }]);
-        setCoachInput(''); setIsCoachLoading(true);
+        if ((!coachInput.trim() && !selectedCoachAction && coachAttachedMedia.length === 0) || isCoachLoading || !selectedCourse || !viewingItem) return;
+        const rawText = coachInput.trim();
+        const actionId = selectedCoachAction ? selectedCoachAction.id : null;
+        const imagesPayload = coachAttachedMedia.filter(m => m.type === 'image').map(m => m.data);
+        const audioPayload = coachAttachedMedia.filter(m => m.type === 'audio').map(m => m.data);
+        const mediaFallback = (imagesPayload.length || audioPayload.length)
+            ? `[${[imagesPayload.length ? 'تصویر' : '', audioPayload.length ? 'پیام صوتی' : ''].filter(Boolean).join(' و ')} ارسال شد]`
+            : '';
+        const msg = selectedCoachAction
+            ? (rawText ? `${selectedCoachAction.command}\n${rawText}` : `${selectedCoachAction.command} · ${selectedCoachAction.label}`)
+            : (rawText || mediaFallback);
+        setCoachMessages(p => [...p, { role: 'user', content: msg, images: imagesPayload, audio: audioPayload }]);
+        setCoachInput('');
+        setSelectedCoachAction(null);
+        setCoachAttachedMedia([]);
+        setIsCoachLoading(true);
         try {
             let first = true;
             await api.coachStream(selectedCourse.id, viewingItem.id, msg, (full) => {
@@ -579,7 +593,7 @@ function App() {
                 else {
                     setCoachMessages(p => { const n = [...p]; n[n.length - 1].content = full; return n; });
                 }
-            });
+            }, actionId, imagesPayload, audioPayload);
         } catch { setCoachMessages(p => [...p, { role: 'assistant', content: 'خطایی رخ داد. لطفا دوباره تلاش کنید.' }]); }
         finally { setIsCoachLoading(false); }
     };
@@ -702,6 +716,8 @@ function App() {
                             isCoachMode={isCoachMode} setIsCoachMode={setIsCoachMode}
                             isCoachFullScreen={isCoachFullScreen} setIsCoachFullScreen={setIsCoachFullScreen}
                             coachMessages={coachMessages} coachInput={coachInput} setCoachInput={setCoachInput}
+                            selectedCoachAction={selectedCoachAction} setSelectedCoachAction={setSelectedCoachAction}
+                            coachAttachedMedia={coachAttachedMedia} setCoachAttachedMedia={setCoachAttachedMedia}
                             isCoachLoading={isCoachLoading} coachScrollRef={coachScrollRef}
                             openChapters={openChapters} setOpenChapters={setOpenChapters}
                             studyTimer={studyTimer} loadingItemId={loadingItemId}
@@ -775,6 +791,8 @@ function App() {
             )}
             {isCoachFullScreen && isCoachMode && (
                 <CoachFullScreenModal messages={coachMessages} input={coachInput} setInput={setCoachInput}
+                    selectedAction={selectedCoachAction} setSelectedAction={setSelectedCoachAction}
+                    attachedMedia={coachAttachedMedia} setAttachedMedia={setCoachAttachedMedia}
                     isLoading={isCoachLoading} onSend={sendCoachMessage}
                     onMinimize={() => setIsCoachFullScreen(false)}
                     onClose={() => { setIsCoachFullScreen(false); setIsCoachMode(false); }}

@@ -108,6 +108,78 @@ If the user's input is very short, ambiguous, or unclear (like a single word or 
 If the user asks something unrelated to the course, gently steer them back to the topic.
 """
 
+COACH_ACTION_PROMPTS = {
+    "personalization": {
+        "label": "شخصی‌سازی بر اساس پروفایل کامل کاربر (@شخصی‌سازی)",
+        "instruction": (
+            "Deeply personalize this session for THIS specific user using [USER_FULL_PROFILE_CONTEXT] (their background, job/education, age, goals, cognitive profile, interests, strengths, and existing knowledge nodes).\n"
+            "Do NOT give generic textbook examples. Instead:\n"
+            "1. Connect the core concepts of this session directly to the user's real background, field, and goals.\n"
+            "2. Provide 2-3 highly relevant, concrete, real-world examples, scenarios, or practical use cases tailored specifically to what the user does or wants to achieve.\n"
+            "3. Bridge from concepts the user already knows (from their strengths/knowledge nodes) to this new lesson so it clicks faster.\n"
+            "4. Give a concise, high-impact action tip on how they can immediately apply this lesson in their own life or work.\n"
+            "If the user also wrote a specific situation or question in [USER_INPUT], center your personalized examples around it."
+        ),
+    },
+    "summarize": {
+        "label": "خلاصه‌سازی این جلسه (@خلاصه)",
+        "instruction": (
+            "Provide a clear, structured, and high-retention summary of the current session.\n"
+            "Include:\n"
+            "1. Core takeaway in 2-3 sentences.\n"
+            "2. Bullet-point breakdown of the main concepts, formulas, or code patterns.\n"
+            "3. A brief 'Quick Review Checklist' so the student can verify they understood the essentials.\n"
+            "If the user added a specific focus in [USER_INPUT], tailor the summary to that focus."
+        ),
+    },
+    "practice": {
+        "label": "تمرین و ارزیابی پاسخ (@تمرین)",
+        "instruction": (
+            "Focus strictly on the hands-on practice/exercise from the current session content (or design one tightly aligned with the session if none is explicitly written).\n"
+            "- CASE A (User submitted a solution/attempt in [USER_INPUT]): Evaluate their work against the session concepts. Give a clear score (e.g., X/10), highlight what they did well, point out any errors or missing parts, and provide constructive feedback + a clean corrected/improved version if needed.\n"
+            "- CASE B (User did NOT submit a solution, or asked for help): Present the session's practice task clearly, break it down into actionable steps, give helpful hints WITHOUT spoiling the final answer directly, and invite the student to reply with their solution so you can grade and review it."
+        ),
+    },
+    "exam": {
+        "label": "آزمون کوتاه از جلسه (@آزمون)",
+        "instruction": (
+            "Act as an examiner for the current session.\n"
+            "- CASE A (User has NOT submitted exam answers in [USER_INPUT]): Design a concise 4-question mini-exam based strictly on the current session (e.g., 2 multiple-choice + 2 short-answer/scenario questions). Number them 1 to 4 clearly and ask the student to reply with their answers (e.g., 1-..., 2-...). Do NOT reveal the answer key yet.\n"
+            "- CASE B (User submitted answers in [USER_INPUT]): Grade each question, give a final score (e.g., X/100 and X/4), briefly explain why each wrong answer is incorrect, and mention which part of the session to review."
+        ),
+    },
+    "explain_more": {
+        "label": "توضیح عمیق و گام‌به‌گام (@توضیح_بیشتر)",
+        "instruction": (
+            "Provide an in-depth, expanded, and thorough step-by-step explanation.\n"
+            "- If the user specified a particular concept, section, or question in [USER_INPUT], unpack THAT concept deeply from fundamentals to nuances, edge cases, internal mechanics ('how & why it works'), and detailed examples.\n"
+            "- If the user did NOT specify a concept in [USER_INPUT], walk through the full session step by step in expanded depth, breaking down every key concept systematically so nothing feels glossed over.\n"
+            "Use clear numbered steps, subheadings, and concrete illustrations to make the deep dive easy to follow."
+        ),
+    },
+    "simplify": {
+        "label": "توضیح ساده و مثال عینی (@ساده)",
+        "instruction": (
+            "Explain the core concepts of this session (or the specific topic mentioned in [USER_INPUT]) in the simplest, most intuitive way possible.\n"
+            "Use everyday analogies, short sentences, and a concrete step-by-step example so a beginner can grasp it effortlessly."
+        ),
+    },
+    "flashcards": {
+        "label": "مرور سریع و فلش‌کارت (@مرور)",
+        "instruction": (
+            "Create 5 high-yield Active Recall flashcards (Question & concise Answer) from the current session's key concepts.\n"
+            "Format them cleanly so the student can quickly test their memory, and optionally ask if they want to be quizzed one-by-one."
+        ),
+    },
+    "apply": {
+        "label": "کاربرد واقعی و ارتباط با دوره (@کاربرد)",
+        "instruction": (
+            "Explain how the concepts in this session are applied in real-world projects/scenarios, and how this session connects to the previous/next sessions and overall course goal.\n"
+            "If the user mentioned a specific context or project in [USER_INPUT], connect the lesson directly to it."
+        ),
+    },
+}
+
 HISTORY_SUMMARIZATION_PROMPT = """
 You are an expert AI assistant tasked with summarizing conversation history for a smart coach bot.
 Your goal is to maintain the critical context, learning struggles, and overall progress of the user while aggressively compressing the token count.

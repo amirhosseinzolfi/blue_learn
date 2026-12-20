@@ -73,16 +73,19 @@ const api = {
     chatCourseGen: (messages, level = null, duration_sessions = null, learning_style = null, conversation_summary = null, profile = null) => 
         api.post('/chat/course-generator', { messages, level, duration_sessions, learning_style, conversation_summary, profile }),
 
-    coachStream: async (courseId, itemId, message, onChunk) => {
+    coachStream: async (courseId, itemId, message, onChunk, action = null, images = null, audio = null) => {
         const headers = { 'Content-Type': 'application/json' };
         const token = localStorage.getItem('token');
         if (token) {
             headers['Authorization'] = `Bearer ${token}`;
         }
+        const payload = { message, course_id: courseId, item_id: itemId, action };
+        if (images && images.length) payload.images = images;
+        if (audio && audio.length) payload.audio = audio;
         const res = await fetch(`${API_BASE}/chat/coach`, {
             method: 'POST',
             headers: headers,
-            body: JSON.stringify({ message, course_id: courseId, item_id: itemId })
+            body: JSON.stringify(payload)
         });
         if (!res.ok) throw new Error('Network error');
         const reader = res.body.getReader();

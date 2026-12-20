@@ -345,7 +345,7 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
     );
 }
 
-function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, isSidebarOpen, setIsSidebarOpen, coachMessages, coachInput, setCoachInput, isCoachLoading, onSendCoach, coachScrollRef, openChapters, setOpenChapters, onItemClick }) {
+function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, isSidebarOpen, setIsSidebarOpen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, onSendCoach, coachScrollRef, openChapters, setOpenChapters, onItemClick }) {
     const prevLenRef = React.useRef(coachMessages.length);
     React.useEffect(() => {
         const container = coachScrollRef.current;
@@ -386,11 +386,46 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
             <div className="flex-1 flex flex-col overflow-hidden relative">
                 {isCoachMode ? (
                     <div className="flex-1 flex flex-col h-full absolute inset-0">
-                        <div className="flex-1 overflow-y-auto pr-1 pb-4 space-y-5" ref={coachScrollRef}>
+                        <div className="flex-1 overflow-y-auto pr-1 pb-2 space-y-5" ref={coachScrollRef}>
+                            {coachMessages.length === 0 && (
+                                <div className="py-6 px-2 text-center space-y-3">
+                                    <p className="text-xs text-slate-400">از گزینه‌های سریع زیر استفاده کنید یا <span className="text-primary font-mono font-bold">@</span> بزنید:</p>
+                                    <div className="flex flex-wrap justify-center gap-1.5">
+                                        {COACH_ACTIONS.map(act => {
+                                            const IconComp = window.Icons[act.icon] || Sparkles;
+                                            return (
+                                                <button
+                                                    key={act.id}
+                                                    type="button"
+                                                    onClick={() => setSelectedCoachAction(act)}
+                                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-bold transition-all hover:scale-105 ${act.accent}`}
+                                                >
+                                                    <IconComp size={12} />
+                                                    <span>{act.label}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
                             {coachMessages.map((msg, idx) => (
                                 <div key={idx} className="flex flex-col w-full">
                                     {msg.role === 'user' ? (
-                                        <div className="bg-primary/20 text-slate-100 px-4 py-3 rounded-2xl rounded-tr-sm max-w-[90%] border border-primary/20 shadow-sm ml-auto text-sm leading-relaxed">{msg.content}</div>
+                                        <div className="bg-primary/20 text-slate-100 px-4 py-3 rounded-2xl rounded-tr-sm max-w-[90%] border border-primary/20 shadow-sm ml-auto text-sm leading-relaxed whitespace-pre-wrap space-y-2">
+                                            {msg.images && msg.images.length > 0 && (
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {msg.images.map((src, i) => (
+                                                        <img key={i} src={src} alt="تصویر ارسالی" className="max-h-36 rounded-xl border border-white/10 object-cover" />
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {msg.audio && msg.audio.length > 0 && (
+                                                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-primary/15 text-primary text-[11px] font-medium">
+                                                    <span>🎤 پیام صوتی پیوست شد</span>
+                                                </div>
+                                            )}
+                                            {msg.content && <div>{msg.content}</div>}
+                                        </div>
                                     ) : (
                                         <div className="text-slate-200 w-full text-sm leading-relaxed py-1 pr-3 border-r-2 border-primary/40">
                                             <div dangerouslySetInnerHTML={{ __html: marked.parse(msg.content || '...') }} className={`prose prose-sm prose-invert prose-p:my-1 prose-a:text-primary prose-strong:text-white max-w-none ${isEnglish(msg.content) ? 'ltr-content' : ''}`} />
@@ -400,13 +435,20 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
                             ))}
                             {isCoachLoading && <div className={`flex items-center gap-2 pr-3 border-r-2 ${vColor.classes.border} py-2`}><Loader2 size={14} className={`${vColor.classes.text} animate-spin`} /><span className="animate-pulse text-xs text-slate-400">در حال فکر کردن...</span></div>}
                         </div>
-                        <form onSubmit={(e) => { e.preventDefault(); onSendCoach(); }} className="mt-4 flex items-center relative">
-                            <input type="text" value={coachInput} onChange={(e) => setCoachInput(e.target.value)} placeholder="سوال خود را بپرسید..." disabled={isCoachLoading}
-                                className="w-full bg-dark-lightest/60 border border-purple-900/30 rounded-2xl py-3.5 pr-5 pl-12 text-sm text-white focus:outline-none focus:border-primary/50 transition-all placeholder:text-slate-500" />
-                            <button type="submit" disabled={isCoachLoading || !coachInput.trim()} className="absolute left-1.5 w-9 h-9 rounded-xl bg-primary/10 hover:bg-primary text-primary hover:text-white transition-all flex items-center justify-center disabled:opacity-0">
-                                <Send size={16} className="rotate-180" />
-                            </button>
-                        </form>
+                        <div className="mt-2">
+                            <CoachInputBox
+                                input={coachInput}
+                                setInput={setCoachInput}
+                                selectedAction={selectedCoachAction}
+                                setSelectedAction={setSelectedCoachAction}
+                                attachedMedia={coachAttachedMedia}
+                                setAttachedMedia={setCoachAttachedMedia}
+                                isLoading={isCoachLoading}
+                                onSend={onSendCoach}
+                                vColor={vColor}
+                                size="compact"
+                            />
+                        </div>
                     </div>
                 ) : (
                     <div className="flex-1 flex flex-col gap-2.5 overflow-y-auto pr-1 pb-4 h-full absolute inset-0">
@@ -418,7 +460,7 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
     );
 }
 
-function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onCompleteItem, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading }) {
+function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onCompleteItem, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading }) {
     if (!selectedCourse) {
         if (coursesLoading) {
             return (
@@ -593,7 +635,7 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                     )}
                     <div className={`sticky top-8 hidden lg:block ${isSidebarOpen ? 'opacity-100' : 'w-0 opacity-0 lg:hidden'}`}
                         style={{ width: isSidebarOpen ? `${sidebarRatio}%` : '0%', transition: isDragging ? 'none' : 'width 0.3s ease-in-out, opacity 0.3s ease-in-out' }}>
-                        <CoachSidebar course={selectedCourse} viewingItem={viewingItem} vColor={vColor} isCoachMode={isCoachMode} setIsCoachMode={setIsCoachMode} isCoachFullScreen={isCoachFullScreen} setIsCoachFullScreen={setIsCoachFullScreen} isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} coachMessages={coachMessages} coachInput={coachInput} setCoachInput={setCoachInput} isCoachLoading={isCoachLoading} onSendCoach={onSendCoach} coachScrollRef={coachScrollRef} openChapters={openChapters} setOpenChapters={setOpenChapters} onItemClick={navItem} />
+                        <CoachSidebar course={selectedCourse} viewingItem={viewingItem} vColor={vColor} isCoachMode={isCoachMode} setIsCoachMode={setIsCoachMode} isCoachFullScreen={isCoachFullScreen} setIsCoachFullScreen={setIsCoachFullScreen} isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} coachMessages={coachMessages} coachInput={coachInput} setCoachInput={setCoachInput} selectedCoachAction={selectedCoachAction} setSelectedCoachAction={setSelectedCoachAction} coachAttachedMedia={coachAttachedMedia} setCoachAttachedMedia={setCoachAttachedMedia} isCoachLoading={isCoachLoading} onSendCoach={onSendCoach} coachScrollRef={coachScrollRef} openChapters={openChapters} setOpenChapters={setOpenChapters} onItemClick={navItem} />
                     </div>
                     {!isSidebarOpen && (
                         <button onClick={() => setIsSidebarOpen(true)} className={`fixed left-0 top-1/2 -translate-y-1/2 bg-dark-lighter border ${vColor.classes.border} border-l-0 p-2 py-6 rounded-r-2xl shadow-[0_0_30px_rgba(0,0,0,0.5)] ${vColor.classes.text} transition-all z-40 group hidden lg:block`}>
@@ -630,6 +672,10 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                                     coachMessages={coachMessages} 
                                     coachInput={coachInput} 
                                     setCoachInput={setCoachInput} 
+                                    selectedCoachAction={selectedCoachAction}
+                                    setSelectedCoachAction={setSelectedCoachAction}
+                                    coachAttachedMedia={coachAttachedMedia}
+                                    setCoachAttachedMedia={setCoachAttachedMedia}
                                     isCoachLoading={isCoachLoading} 
                                     onSendCoach={onSendCoach} 
                                     coachScrollRef={coachScrollRef} 

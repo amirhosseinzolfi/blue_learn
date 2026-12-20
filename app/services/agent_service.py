@@ -950,7 +950,11 @@ def chat_coach_stream(
     prerequisites: Optional[List[str]] = None,
     target_user: Optional[str] = None,
     api_key: Optional[str] = None,
-    coach_model: Optional[str] = None
+    coach_model: Optional[str] = None,
+    action: Optional[str] = None,
+    personalization_context: Optional[str] = None,
+    images: Optional[List[str]] = None,
+    audio: Optional[List[str]] = None
 ) -> Generator[str, None, None]:
     """
     Initiates a streaming chat coach conversation.
@@ -993,11 +997,15 @@ def chat_coach_stream(
     if prerequisites:
         course_details_str += f"- Prerequisites:\n" + "\n".join([f"  * {p}" for p in prerequisites]) + "\n"
 
-    # Truncate large session content to avoid context overload & Gemini 503 unavailable spikes
+    # Truncate large session content smartly, preserving both the beginning and the tail (practice/summary)
     content_limit = 5000
     session_content_str = current_session_content or ""
     if len(session_content_str) > content_limit:
-        session_content_str = session_content_str[:content_limit] + "\n\n[محتوای جلسه برای حفظ کارایی و عدم مصرف بیش از حد توکن کوتاه شده است...]"
+        session_content_str = (
+            session_content_str[:3200]
+            + "\n\n[... بخشی از میانه محتوای جلسه برای بهینه‌سازی توکن خلاصه شد ...]\n\n"
+            + session_content_str[-1800:]
+        )
 
     system_prompt = prompts.SMART_COACH_SYSTEM_PROMPT.format(
         course_details_context=course_details_str,
@@ -1029,6 +1037,51 @@ def chat_coach_stream(
     # Ensure starting with a UserMessage for Gemini requirements
     while langchain_history and langchain_history[0].type == "ai":
         langchain_history = langchain_history[1:]
+
+    # Inject action instructions into the exact final user prompt (NOT the system prompt)
+    if langchain_history and langchain_history[-1].type == "human":
+        final_user_text = str(langchain_history[-1].content or "").strip()
+        if action and action in prompts.COACH_ACTION_PROMPTS:
+            import re
+            action_cfg = prompts.COACH_ACTION_PROMPTS[action]
+            cleaned_user_text = re.sub(r"^@\S+(?:\s*·\s*[^\n]+)?\s*", "", final_user_text).strip()
+            user_body = cleaned_user_text if cleaned_user_text else "(کاربر بدون متن اضافه فقط این گزینه را انتخاب کرده است.)"
+            extra_context_block = (
+                f"\n\n[USER_FULL_PROFILE_CONTEXT]:\n{personalization_context}"
+                if personalization_context else ""
+            )
+            final_user_text = (
+                f"[SELECTED_COACH_ACTION]: {action_cfg['label']}\n"
+                f"[ACTION_INSTRUCTIONS]:\n{action_cfg['instruction']}"
+                f"{extra_context_block}\n\n"
+                f"[USER_INPUT]:\n{user_body}"
+            )
+            full_conversation_log += f"\n[INJECTED_ACTION_USER_PROMPT]:\n{final_user_text}\n"
+
+        # Build standard LangChain v1 multimodal ContentBlock message if images or audio are attached
+        if images or audio:
+            content_blocks = []
+            if final_user_text:
+                content_blocks.append({"type": "text", "text": final_user_text})
+            for img in (images or []):
+                base64_data, mime_type = parse_data_url(img)
+                clean_mime = (mime_type.split(";")[0].strip() if mime_type else "image/jpeg")
+                content_blocks.append({
+                    "type": "image",
+                    "base64": base64_data,
+                    "mime_type": clean_mime,
+                })
+            for aud in (audio or []):
+                base64_data, mime_type = parse_data_url(aud)
+                clean_mime = (mime_type.split(";")[0].strip() if mime_type else "audio/webm")
+                content_blocks.append({
+                    "type": "audio",
+                    "base64": base64_data,
+                    "mime_type": clean_mime,
+                })
+            langchain_history[-1] = HumanMessage(content=content_blocks)
+        elif action and action in prompts.COACH_ACTION_PROMPTS:
+            langchain_history[-1] = HumanMessage(content=final_user_text)
             
     logger.log_process_start("AI Coach Stream", "Handling coach chat interaction")
     start_time = time.time()

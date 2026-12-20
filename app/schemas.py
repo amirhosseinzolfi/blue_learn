@@ -180,6 +180,9 @@ class CoachChatRequest(BaseModel):
     messages: Optional[List[ChatMessage]] = None
     course_id: int
     item_id: int
+    action: Optional[str] = None
+    images: Optional[List[str]] = None
+    audio: Optional[List[str]] = None
 
 
 class ChatHistoryResponse(BaseModel):
