@@ -13,16 +13,18 @@ pydantic==2.12.3
 pydantic-settings==2.8.1
 python-dotenv==1.2.1
 
-# AI/ML - LangChain & Google Gemini
-# AI/ML - LangChain & Google Gemini
-langchain>=0.3.0
-langchain-core>=0.3.0
-langchain-google-genai>=2.0.0
-langgraph>=0.2.70
+# AI/ML - LangChain, OpenAI-compatible (AvalAI) & Google Gemini
+langchain
+langchain-core
+langchain-openai
+openai
+langchain-google-genai
+langgraph
 langgraph-checkpoint
 langgraph-checkpoint-sqlite
-google-generativeai==0.8.5
-google-genai==1.73.1
+google-generativeai
+google-genai
 
 # Logging & Utilities
 rich==13.9.4
+tzdata>=2024.1

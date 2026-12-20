@@ -147,9 +147,22 @@ def run_migrations():
                 ("learning_style_summary", "TEXT"),
                 ("strength_areas_json", "TEXT DEFAULT '[]'"),
                 ("personality_summary", "TEXT"),
+                ("updated_at", "DATETIME"),
             ]:
                 try:
                     conn.execute(text(f"ALTER TABLE cognitive_profiles ADD COLUMN {col_name} {col_def}"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # Knowledge Nodes Columns
+            for col_name, col_def in [
+                ("dependencies_json", "TEXT DEFAULT '{}'"),
+                ("first_encountered", "DATETIME"),
+                ("last_tested", "DATETIME"),
+            ]:
+                try:
+                    conn.execute(text(f"ALTER TABLE knowledge_nodes ADD COLUMN {col_name} {col_def}"))
                     conn.commit()
                 except Exception:
                     pass

@@ -427,10 +427,10 @@ async def nightly_profile_updater():
     import datetime
     try:
         import zoneinfo
-    except ImportError:
-        from backports import zoneinfo  # Fallback for old python versions if any, though python 3.9+ has it.
-        
-    tehran_tz = zoneinfo.ZoneInfo("Asia/Tehran")
+        tehran_tz = zoneinfo.ZoneInfo("Asia/Tehran")
+    except Exception:
+        # Windows often lacks the tzdata package; Iran Standard Time is fixed UTC+03:30.
+        tehran_tz = datetime.timezone(datetime.timedelta(hours=3, minutes=30), name="Asia/Tehran")
     logger.log_info("Nightly profile updater background scheduler started.")
     
     while True:

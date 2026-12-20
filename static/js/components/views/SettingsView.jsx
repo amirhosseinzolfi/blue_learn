@@ -119,18 +119,18 @@ function SettingsView({ settings, setSettings, onSave, saved, currentUser, onLog
 
                                         {sectionDivider('کلیدهای دسترسی')}
 
-                                        {inputField('google_api_key', 'کلید Gemini API (Google AI)', 'password', 'AIzaSy...', 'برای تمام قابلیتهای متنی هوش مصنوعی استفاده میشود.', 'ltr')}
-                                        {inputField('image_api_key', 'کلید API اختصاصی تصویر (اختیاری)', 'password', 'اگر خالی باشد از کلید Gemini API بالا استفاده میشود...', '', 'ltr')}
+                                        {inputField('google_api_key', 'کلید AvalAI API (اختیاری در صورت تنظیم در سرور)', 'password', 'aa-...', 'اگر خالی باشد از AVALAI_API_KEY در محیط سرور استفاده میشود.', 'ltr')}
+                                        {inputField('image_api_key', 'کلید API اختصاصی تصویر (اختیاری)', 'password', 'اگر خالی باشد از کلید AvalAI بالا استفاده میشود...', '', 'ltr')}
 
                                         {sectionDivider('مدلهای متنی')}
 
-                                        {inputField('content_model', 'مدل تولید محتوای دوره', 'text', 'gemini-flash-latest', 'برای نوشتن محتوای جلسات و سرفصلها استفاده میشود.', 'ltr')}
-                                        {inputField('coach_model', 'مدل مربی هوشمند', 'text', 'gemini-flash-latest', 'برای دستیار جلسه و مربی طراحی دوره استفاده میشود.', 'ltr')}
-                                        {inputField('knowledge_model', 'مدل پایگاه دانش', 'text', 'gemini-flash-lite-latest', 'برای بهروزرسانی پروفایل شناختی و گراف دانش استفاده میشود.', 'ltr')}
+                                        {inputField('content_model', 'مدل تولید محتوای دوره', 'text', 'gpt-4o-mini', 'برای نوشتن محتوای جلسات و سرفصلها استفاده میشود.', 'ltr')}
+                                        {inputField('coach_model', 'مدل مربی هوشمند', 'text', 'gpt-4o-mini', 'برای دستیار جلسه و مربی طراحی دوره استفاده میشود.', 'ltr')}
+                                        {inputField('knowledge_model', 'مدل پایگاه دانش', 'text', 'gpt-4o-mini', 'برای بهروزرسانی پروفایل شناختی و گراف دانش استفاده میشود.', 'ltr')}
 
                                         {sectionDivider('تولید تصویر')}
 
-                                        {inputField('image_model', 'مدل تولید تصویر', 'text', 'gemini-2.5-flash-image', 'مدل Gemini برای ساخت کاور جلسات و دورهها.', 'ltr')}
+                                        {inputField('image_model', 'مدل تولید تصویر', 'text', 'dall-e-3', 'مدل تصویر AvalAI برای ساخت کاور جلسات و دورهها.', 'ltr')}
 
                                         <div className="group flex items-start gap-4 mt-2 p-4 rounded-2xl bg-white/[0.02] border border-white/[0.04]">
                                             <input
