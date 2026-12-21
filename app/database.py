@@ -185,7 +185,8 @@ def run_migrations():
                 ("cover_image", "VARCHAR"),
                 ("is_published", "BOOLEAN DEFAULT 0"),
                 ("published_at", "DATETIME"),
-                ("source_course_id", "INTEGER")
+                ("source_course_id", "INTEGER"),
+                ("source_mode", "VARCHAR DEFAULT 'ai'")
             ]
             for col_name, col_type in course_columns:
                 try:
@@ -233,7 +234,8 @@ def run_migrations():
             outline_columns = [
                 ("study_time", "INTEGER DEFAULT 0"),
                 ("chapter", "VARCHAR"),
-                ("completed_at", "VARCHAR")
+                ("completed_at", "VARCHAR"),
+                ("source_chunk_ids", "TEXT")
             ]
             for col_name, col_type in outline_columns:
                 try:
@@ -353,6 +355,67 @@ def run_migrations():
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_quiz_attempts_user_id ON quiz_attempts (user_id)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_quiz_attempts_item_id ON quiz_attempts (item_id)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_quiz_attempts_course_id ON quiz_attempts (course_id)"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Create course_sources table if not exists — stores user-uploaded content for source-grounded courses
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS course_sources (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    course_id INTEGER NOT NULL,
+                    filename VARCHAR NOT NULL,
+                    source_type VARCHAR NOT NULL DEFAULT 'text',
+                    raw_text TEXT NOT NULL,
+                    char_count INTEGER DEFAULT 0,
+                    created_at DATETIME
+                )
+            """))
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_course_sources_course_id ON course_sources (course_id)"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Create course_source_chunks table if not exists — stores numbered chunks mapped to OutlineItems
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS course_source_chunks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    course_id INTEGER NOT NULL,
+                    source_id INTEGER,
+                    chunk_index INTEGER NOT NULL,
+                    source_name VARCHAR,
+                    heading VARCHAR,
+                    content TEXT NOT NULL,
+                    char_count INTEGER DEFAULT 0
+                )
+            """))
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_course_source_chunks_course_id ON course_source_chunks (course_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_course_source_chunks_chunk_index ON course_source_chunks (chunk_index)"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Create session_media table if not exists — stores images/videos/embeds attached to sessions
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS session_media (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    course_id INTEGER NOT NULL,
+                    item_id INTEGER NOT NULL,
+                    media_type VARCHAR NOT NULL DEFAULT 'image',
+                    title VARCHAR,
+                    caption TEXT,
+                    url VARCHAR NOT NULL,
+                    original_url VARCHAR,
+                    position VARCHAR NOT NULL DEFAULT 'top',
+                    "order" INTEGER DEFAULT 0,
+                    created_at DATETIME
+                )
+            """))
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_session_media_course_id ON session_media (course_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_session_media_item_id ON session_media (item_id)"))
                 conn.commit()
             except Exception:
                 pass

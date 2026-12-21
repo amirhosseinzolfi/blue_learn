@@ -10,6 +10,7 @@ from app.schemas import QuizSubmitRequest
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
 from app.services.settings_service import resolve_user_ai_config
+from app.services.quiz_gate_service import ensure_item_unlocked, QUIZ_PASS_SCORE
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -63,6 +64,8 @@ def generate_item_quiz(
     item = db.query(models.OutlineItem).filter(models.OutlineItem.id == item_id).first()
     if not item or not item.course or item.course.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="جلسه مورد نظر یافت نشد.")
+
+    ensure_item_unlocked(db, current_user.id, item)
 
     if not item.content or not item.content.strip():
         raise HTTPException(
@@ -161,6 +164,8 @@ def submit_item_quiz(
     item = db.query(models.OutlineItem).filter(models.OutlineItem.id == item_id).first()
     if not item or not item.course or item.course.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="جلسه مورد نظر یافت نشد.")
+
+    ensure_item_unlocked(db, current_user.id, item)
 
     quiz = (
         db.query(models.SessionQuiz)
@@ -285,6 +290,19 @@ def submit_item_quiz(
     )
 
     summary = _get_item_quiz_summary(db, current_user.id, item.id)
+    passed_now = score_percent >= QUIZ_PASS_SCORE
+    passed_ever = (summary["best_score"] is not None and summary["best_score"] >= QUIZ_PASS_SCORE)
+
+    # Identify next session if this quiz pass unlocked it
+    unlocked_next_item_id = None
+    unlocked_next_item_title = None
+    if passed_ever and item.course:
+        ordered_course_items = sorted(item.course.items, key=lambda x: (x.order if x.order is not None else 0, x.id))
+        for idx, it in enumerate(ordered_course_items):
+            if it.id == item.id and idx + 1 < len(ordered_course_items):
+                unlocked_next_item_id = ordered_course_items[idx + 1].id
+                unlocked_next_item_title = ordered_course_items[idx + 1].title
+                break
 
     return {
         "attempt_id": attempt.id,
@@ -294,7 +312,11 @@ def submit_item_quiz(
         "correct_count": correct_count,
         "total_questions": total_questions,
         "score_percent": score_percent,
-        "passed": score_percent >= 70.0,
+        "passed": passed_now,
+        "quiz_passed": passed_ever,
+        "pass_threshold": QUIZ_PASS_SCORE,
+        "unlocked_next_item_id": unlocked_next_item_id,
+        "unlocked_next_item_title": unlocked_next_item_title,
         "strong_concepts": strong_concepts,
         "weak_concepts": weak_concepts,
         "results": detailed_results,

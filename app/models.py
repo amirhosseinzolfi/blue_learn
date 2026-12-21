@@ -50,10 +50,15 @@ class Course(Base):
     # Lineage: if this course was cloned via enrollment, points to the
     # original globally-published course. NULL for originally authored courses.
     source_course_id = Column(Integer, ForeignKey("courses.id"), nullable=True, index=True)
+    # Content origin mode: "ai" | "strict_source" | "enriched_source"
+    source_mode = Column(String, nullable=True, default="ai")
 
     user = relationship("User", back_populates="courses")
     items = relationship("OutlineItem", back_populates="course", cascade="all, delete-orphan")
     chat_messages = relationship("CourseChatMessage", back_populates="course", cascade="all, delete-orphan", order_by="CourseChatMessage.id")
+    sources = relationship("CourseSource", back_populates="course", cascade="all, delete-orphan")
+    source_chunks = relationship("CourseSourceChunk", back_populates="course", cascade="all, delete-orphan", order_by="CourseSourceChunk.chunk_index")
+    media = relationship("SessionMedia", back_populates="course", cascade="all, delete-orphan")
 
 class CourseChatMessage(Base):
     """
@@ -90,8 +95,73 @@ class OutlineItem(Base):
     content = Column(Text, nullable=True)
     study_time = Column(Integer, default=0)       # in seconds
     completed_at = Column(String, nullable=True)  # ISO format string
+    source_chunk_ids = Column(Text, nullable=True)  # JSON array of source chunk_index values
 
     course = relationship("Course", back_populates="items")
+    media = relationship("SessionMedia", back_populates="item", cascade="all, delete-orphan", order_by="SessionMedia.order, SessionMedia.id")
+
+
+class SessionMedia(Base):
+    """
+    Stores images, uploaded videos, or embedded external videos (Aparat/YouTube/Vimeo)
+    attached to an OutlineItem. Preserved across lesson regenerations and shared across
+    global courses and enrolled clones so all users can view them.
+    """
+    __tablename__ = "session_media"
+
+    id = Column(Integer, primary_key=True, index=True)
+    course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
+    item_id = Column(Integer, ForeignKey("outline_items.id"), index=True, nullable=False)
+    media_type = Column(String, nullable=False, default="image")  # image | video | embed
+    title = Column(String, nullable=True)
+    caption = Column(Text, nullable=True)
+    url = Column(String, nullable=False)
+    original_url = Column(String, nullable=True)
+    position = Column(String, nullable=False, default="top")  # top | bottom
+    order = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    course = relationship("Course", back_populates="media")
+    item = relationship("OutlineItem", back_populates="media")
+
+
+class CourseSource(Base):
+    """
+    Stores a user-provided source document or text block attached to a course.
+    """
+    __tablename__ = "course_sources"
+
+    id = Column(Integer, primary_key=True, index=True)
+    course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
+    filename = Column(String, nullable=False)
+    source_type = Column(String, nullable=False, default="text")  # text, txt, md, pdf, docx
+    raw_text = Column(Text, nullable=False)
+    char_count = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    course = relationship("Course", back_populates="sources")
+    chunks = relationship("CourseSourceChunk", back_populates="source", cascade="all, delete-orphan")
+
+
+class CourseSourceChunk(Base):
+    """
+    Stores numbered semantic chunks extracted from a course's user-provided source material.
+    OutlineItems reference these chunks via source_chunk_ids so lesson generation and the
+    Smart Coach stay tightly grounded in the user's content.
+    """
+    __tablename__ = "course_source_chunks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
+    source_id = Column(Integer, ForeignKey("course_sources.id"), index=True, nullable=True)
+    chunk_index = Column(Integer, index=True, nullable=False)
+    source_name = Column(String, nullable=True)
+    heading = Column(String, nullable=True)
+    content = Column(Text, nullable=False)
+    char_count = Column(Integer, default=0)
+
+    course = relationship("Course", back_populates="source_chunks")
+    source = relationship("CourseSource", back_populates="chunks")
 
 class DailyActivity(Base):
     """

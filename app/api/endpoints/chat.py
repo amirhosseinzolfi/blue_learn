@@ -9,6 +9,8 @@ from app.logger import logger
 from app.schemas import ChatRequest, ChatHistoryResponse, CoachChatRequest
 from app.services import agent_service, vector_service
 from app.services.settings_service import resolve_user_ai_config
+from app.services.source_ingestion_service import build_source_context_for_item
+from app.services.quiz_gate_service import ensure_item_unlocked
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -141,7 +143,9 @@ def chat_coach_endpoint(
     
     if not course or not item or item.course_id != course.id:
         raise HTTPException(status_code=404, detail="Course or Item not found")
-        
+
+    ensure_item_unlocked(db, current_user.id, item)
+
     user_input = (request.message or "").strip()
     if not user_input and request.messages:
         user_input = (request.messages[-1].content or "").strip()
@@ -233,6 +237,7 @@ def chat_coach_endpoint(
     # Build rich full-user profile context only when personalization action is requested
     personalization_context = None
     if request.action == "personalization":
+        user_settings = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
         parts = []
         if user_settings:
             parts.append(
@@ -272,6 +277,9 @@ def chat_coach_endpoint(
                 parts.append(f"- Known Concepts (Knowledge Graph): {nodes_str}")
         personalization_context = "\n".join(parts) if parts else user_info
 
+    # Load original user source material chunks for this session (if source-grounded course)
+    source_material_context = build_source_context_for_item(db, item, max_chars=6000)
+
     # Initiate conversational generator stream
     generator = agent_service.chat_coach_stream(
         messages=messages_dict,
@@ -293,6 +301,7 @@ def chat_coach_endpoint(
         coach_model=user_coach_model,
         action=request.action,
         personalization_context=personalization_context,
+        source_material_context=source_material_context,
         images=request.images,
         audio=request.audio
     )

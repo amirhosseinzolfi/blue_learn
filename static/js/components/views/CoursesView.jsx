@@ -1,4 +1,4 @@
-const { ChevronRight, Settings, BarChart, Clock, BookOpen, Trophy, Play, Pause, CheckCircle, Layout, Copy, RefreshCw, MoreVertical, ChevronLeft, Sparkles, Maximize, Send, X, Loader2, Bot, Zap, Edit2, Globe, Trash2 } = window.Icons;
+const { ChevronRight, Settings, BarChart, Clock, BookOpen, Trophy, Play, Pause, CheckCircle, Layout, Copy, RefreshCw, MoreVertical, ChevronLeft, Sparkles, Maximize, Send, X, Loader2, Bot, Zap, Edit2, Globe, Trash2, FileText, Lock, Video } = window.Icons;
 
 function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete, onTogglePublish, onCopyCourse }) {
     const [isExpanded, setIsExpanded] = React.useState(false);
@@ -10,7 +10,8 @@ function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete
         return () => document.removeEventListener('mousedown', handler);
     }, []);
     const lastId = localStorage.getItem(`last_session_${course.id}`);
-    const next = (lastId && course.items.find(i => i.id == lastId)) || course.items.find(i => !i.is_completed);
+    const unlockedItems = (course.items || []).filter(i => !i.is_locked);
+    const next = (lastId && unlockedItems.find(i => i.id == lastId)) || unlockedItems.find(i => !i.is_completed) || unlockedItems[unlockedItems.length - 1];
     
     // Parse JSON fields
     const learningOutcomes = course.learning_outcomes || [];
@@ -70,7 +71,15 @@ function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete
                     </div>
                 </div>
                 <div>
-                    <h2 className={`text-3xl md:text-4xl font-bold text-white mb-4 tracking-tight ${isEnglish(course.short_title || course.title) ? 'ltr-content' : ''}`}>{course.short_title || course.title}</h2>
+                    <div className="flex flex-wrap items-center gap-3 mb-4">
+                        <h2 className={`text-3xl md:text-4xl font-bold text-white tracking-tight ${isEnglish(course.short_title || course.title) ? 'ltr-content' : ''}`}>{course.short_title || course.title}</h2>
+                        {course.source_mode && course.source_mode !== 'ai' && (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
+                                <FileText size={13} />
+                                {course.source_mode === 'strict_source' ? 'از منبع شخصی (وفادار)' : 'از منبع شخصی + تکمیل'}
+                            </span>
+                        )}
+                    </div>
                     <p className={`text-slate-300 text-sm md:text-base leading-relaxed max-w-4xl opacity-90 ${isEnglish(displayDescription) ? 'ltr-content' : ''}`}>{displayDescription}</p>
                 </div>
                 
@@ -191,12 +200,37 @@ function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete
 }
 
 
-function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSessionMenuOpen, sessionMenuRef, onBack, onCopy, copied, onRegenerate, onComplete, onQuizSubmitted, prevItem, nextItem, onNavItem, loadingItemId, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onMobileOutlineClick }) {
+function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSessionMenuOpen, sessionMenuRef, onBack, onCopy, copied, onRegenerate, onComplete, onQuizSubmitted, prevItem, nextItem, onNavItem, loadingItemId, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onMobileOutlineClick, canManageMedia, isCoursePublished, onRefreshCourse }) {
     const [isEditingTime, setIsEditingTime] = React.useState(false);
     const [manualMinutes, setManualMinutes] = React.useState(0);
     const [wasPausedBeforeEdit, setWasPausedBeforeEdit] = React.useState(false);
     const [isQuizModalOpen, setIsQuizModalOpen] = React.useState(false);
+    const [isMediaModalOpen, setIsMediaModalOpen] = React.useState(false);
     const [quizSummary, setQuizSummary] = React.useState(null);
+
+    const itemMedia = item?.media || [];
+    const topMedia = itemMedia.filter(m => (m.position || 'top') === 'top');
+    const bottomMedia = itemMedia.filter(m => m.position === 'bottom');
+
+    const handleDeleteMedia = async (m) => {
+        if (!confirm('آیا از حذف این ویدیو/تصویر مطمئن هستید؟')) return;
+        try {
+            await api.deleteItemMedia(item.id, m.id);
+            if (onRefreshCourse) await onRefreshCourse();
+        } catch (err) {
+            console.error(err);
+        }
+    };
+
+    const handleToggleMediaPos = async (m) => {
+        const nextPos = (m.position || 'top') === 'top' ? 'bottom' : 'top';
+        try {
+            await api.updateItemMedia(item.id, m.id, { position: nextPos });
+            if (onRefreshCourse) await onRefreshCourse();
+        } catch (err) {
+            console.error(err);
+        }
+    };
 
     React.useEffect(() => {
         let cancelled = false;
@@ -283,6 +317,17 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
                     )}
                 </div>
                 <div className="flex items-center gap-2">
+                    {canManageMedia && (
+                        <button
+                            type="button"
+                            onClick={() => setIsMediaModalOpen(true)}
+                            className="h-10 px-3.5 rounded-2xl bg-primary/15 hover:bg-primary/25 text-purple-200 border border-primary/30 flex items-center justify-center gap-1.5 text-xs font-bold transition-all active:scale-95"
+                            title="افزودن ویدیو یا تصویر به این جلسه"
+                        >
+                            <Video size={15} className="text-primary" />
+                            <span className="hidden sm:inline">افزودن ویدیو / تصویر</span>
+                        </button>
+                    )}
                     {/* Sleek mobile outline handler in top bar */}
                     <button 
                         onClick={onMobileOutlineClick}
@@ -311,10 +356,16 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
             </div>
             <h3 className={`text-2xl md:text-3xl font-bold mb-8 text-white ${isEnglish(item.title) ? 'ltr-content' : ''}`}>{item.title}</h3>
             
-            {/* Session Description removed as per user request */}
+            {/* Attached Top Media (Visible to course author & all enrolled learners) */}
+            {topMedia.length > 0 && (
+                <SessionMediaGallery
+                    media={topMedia}
+                    canManage={canManageMedia}
+                    onDelete={handleDeleteMedia}
+                    onTogglePosition={handleToggleMediaPos}
+                />
+            )}
 
-
-            
             {(!item.content || loadingItemId === item.id) ? (
                 <div className="flex flex-col items-center justify-center py-20 text-center">
                     <div className="relative w-20 h-20 mb-6">
@@ -328,6 +379,14 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
             ) : (
                 <>
                     <div className={`prose prose-invert prose-purple max-w-none prose-pre:bg-dark-lightest prose-pre:border prose-pre:border-purple-900/30 prose-p:text-slate-300 prose-headings:text-white prose-a:text-primary ${isEnglish(item.content) ? 'ltr-content' : ''}`} dangerouslySetInnerHTML={{ __html: marked.parse(item.content) }} />
+                    {bottomMedia.length > 0 && (
+                        <SessionMediaGallery
+                            media={bottomMedia}
+                            canManage={canManageMedia}
+                            onDelete={handleDeleteMedia}
+                            onTogglePosition={handleToggleMediaPos}
+                        />
+                    )}
                     <div className="mt-20 space-y-6">
                         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-10 border-t border-purple-900/10">
                             <div className="flex-1 w-full">
@@ -336,9 +395,26 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
                                 </button>}
                             </div>
                             <div className="flex-1 w-full flex justify-end">
-                                {nextItem && <button onClick={() => onNavItem(nextItem)} className="group flex items-center gap-3 text-slate-400 hover:text-white bg-dark-lightest/30 px-4 py-2.5 rounded-xl border border-purple-900/5 hover:border-purple-900/20 w-full sm:w-fit transition-all">
-                                    <span className="text-sm font-bold truncate max-w-[200px]">{nextItem.title}</span><ChevronLeft size={18} className="group-hover:translate-x-1.5 transition-transform text-slate-500" />
-                                </button>}
+                                {nextItem && (() => {
+                                    const currentPassed = Boolean(item.quiz_passed) || (quizSummary && quizSummary.best_score !== null && quizSummary.best_score !== undefined && quizSummary.best_score >= 70);
+                                    const isNextLocked = Boolean(nextItem.is_locked) || !currentPassed;
+                                    return isNextLocked ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => onNavItem(nextItem)}
+                                            title="برای باز شدن جلسه بعد، باید در آزمون این جلسه حداقل نمره ۷۰٪ کسب کنید"
+                                            className="flex items-center gap-2.5 text-slate-500 bg-dark-lightest/20 px-4 py-2.5 rounded-xl border border-white/[0.06] hover:border-amber-500/30 w-full sm:w-fit transition-all cursor-not-allowed"
+                                        >
+                                            <Lock size={15} className="text-amber-400/80 shrink-0" />
+                                            <span className="text-xs sm:text-sm font-bold truncate max-w-[180px]">{nextItem.title}</span>
+                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">آزمون ۷۰٪+</span>
+                                        </button>
+                                    ) : (
+                                        <button onClick={() => onNavItem(nextItem)} className="group flex items-center gap-3 text-slate-300 hover:text-white bg-dark-lightest/40 px-4 py-2.5 rounded-xl border border-emerald-500/20 hover:border-emerald-500/40 w-full sm:w-fit transition-all">
+                                            <span className="text-sm font-bold truncate max-w-[200px]">{nextItem.title}</span><ChevronLeft size={18} className="group-hover:translate-x-1.5 transition-transform text-emerald-400" />
+                                        </button>
+                                    );
+                                })()}
                             </div>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -361,11 +437,19 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
                             >
                                 <Sparkles size={20} className="group-hover:rotate-12 transition-transform shrink-0" />
                                 <span>آزمون تستی جلسه</span>
-                                {quizSummary && quizSummary.best_score !== null && quizSummary.best_score !== undefined && (
-                                    <span className="text-xs font-extrabold bg-black/25 border border-white/20 px-2.5 py-0.5 rounded-full">
+                                {quizSummary && quizSummary.best_score !== null && quizSummary.best_score !== undefined ? (
+                                    <span className={`text-xs font-extrabold border px-2.5 py-0.5 rounded-full ${
+                                        quizSummary.best_score >= 70
+                                            ? 'bg-emerald-500/25 border-emerald-400/40 text-emerald-100'
+                                            : 'bg-amber-500/25 border-amber-400/40 text-amber-100'
+                                    }`}>
                                         {Math.round(quizSummary.best_score)}%
                                     </span>
-                                )}
+                                ) : nextItem && !item.quiz_passed ? (
+                                    <span className="text-[10px] font-bold bg-black/25 border border-white/20 px-2.5 py-0.5 rounded-full">
+                                        شرط جلسه بعد
+                                    </span>
+                                ) : null}
                             </button>
                         </div>
 
@@ -382,10 +466,25 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
                                     }));
                                     if (onQuizSubmitted) onQuizSubmitted(res);
                                 }}
+                                onGoToNextSession={nextItem ? () => {
+                                    setIsQuizModalOpen(false);
+                                    onNavItem({ ...nextItem, is_locked: false });
+                                } : null}
                             />
                         )}
                     </div>
                 </>
+            )}
+
+            {isMediaModalOpen && (
+                <SessionMediaModal
+                    item={item}
+                    isPublished={isCoursePublished}
+                    onClose={() => setIsMediaModalOpen(false)}
+                    onMediaAdded={async () => {
+                        if (onRefreshCourse) await onRefreshCourse();
+                    }}
+                />
             )}
         </div>
     );
@@ -506,7 +605,7 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
     );
 }
 
-function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onCompleteItem, onQuizSubmitted, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading }) {
+function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onCompleteItem, onQuizSubmitted, onLockedItemClick, onRefreshCourse, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, onOpenSourceCourseModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading, batchGenState, onGenerateAll, onCancelGenerateAll }) {
     if (!selectedCourse) {
         if (coursesLoading) {
             return (
@@ -602,14 +701,23 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
 
                         {/* Large, Glowing & Prominent Action Button CTA */}
                         <div className="w-full flex flex-col items-center gap-4 pt-4 relative z-10">
-                            <button
-                                onClick={onOpenChatModal}
-                                className="relative group overflow-hidden bg-gradient-to-r from-primary via-indigo-600 to-primary/90 text-white px-10 py-5 rounded-[1.25rem] font-black text-base md:text-lg shadow-[0_0_35px_rgba(168,85,247,0.35)] hover:shadow-[0_0_55px_rgba(168,85,247,0.6)] hover:scale-[1.03] active:scale-[0.98] transition-all duration-300 flex items-center gap-3 cursor-pointer select-none"
-                            >
-                                <div className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                                <Sparkles size={22} className="animate-[spin_5s_linear_infinite] text-purple-200" />
-                                <span>ساخت اولین دوره با هوش مصنوعی بلو</span>
-                            </button>
+                            <div className="flex flex-wrap items-center justify-center gap-3">
+                                <button
+                                    onClick={onOpenChatModal}
+                                    className="relative group overflow-hidden bg-gradient-to-r from-primary via-indigo-600 to-primary/90 text-white px-8 py-4 rounded-[1.25rem] font-black text-base shadow-[0_0_35px_rgba(168,85,247,0.35)] hover:shadow-[0_0_55px_rgba(168,85,247,0.6)] hover:scale-[1.03] active:scale-[0.98] transition-all duration-300 flex items-center gap-3 cursor-pointer select-none"
+                                >
+                                    <div className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                                    <Sparkles size={20} className="animate-[spin_5s_linear_infinite] text-purple-200" />
+                                    <span>ساخت دوره با هوش مصنوعی بلو</span>
+                                </button>
+                                <button
+                                    onClick={onOpenSourceCourseModal}
+                                    className="group bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 hover:text-white px-7 py-4 rounded-[1.25rem] font-bold text-base transition-all duration-300 flex items-center gap-2.5 cursor-pointer"
+                                >
+                                    <FileText size={20} className="text-emerald-400" />
+                                    <span>ساخت دوره از محتوای خودم</span>
+                                </button>
+                            </div>
                             <button
                                 onClick={onOpenGlobalCourses}
                                 className="group flex items-center gap-2 bg-white/[0.03] hover:bg-primary/10 border border-white/[0.06] hover:border-primary/30 text-slate-300 hover:text-primary px-6 py-3 rounded-2xl font-bold text-sm transition-all"
@@ -628,13 +736,22 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
             <>
                 <div className="flex items-center justify-between gap-4 flex-wrap mb-8">
                     <h2 className="text-2xl font-bold flex items-center gap-3 text-white"><Layout className="text-primary" size={28} /> دوره‌های شما</h2>
-                    <button
-                        onClick={onOpenGlobalCourses}
-                        className="group flex items-center gap-2 bg-primary/10 hover:bg-primary/20 border border-primary/25 hover:border-primary/50 text-primary px-5 py-2.5 rounded-2xl font-bold text-sm transition-all hover:shadow-[0_0_25px_rgba(168,85,247,0.25)]"
-                    >
-                        <Globe size={18} className="group-hover:rotate-12 transition-transform" />
-                        <span>کاوش دوره‌های عمومی</span>
-                    </button>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                        <button
+                            onClick={onOpenSourceCourseModal}
+                            className="group flex items-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 hover:border-emerald-500/50 text-emerald-300 px-4 py-2.5 rounded-2xl font-bold text-sm transition-all"
+                        >
+                            <FileText size={17} />
+                            <span>ساخت از محتوای خودم</span>
+                        </button>
+                        <button
+                            onClick={onOpenGlobalCourses}
+                            className="group flex items-center gap-2 bg-primary/10 hover:bg-primary/20 border border-primary/25 hover:border-primary/50 text-primary px-5 py-2.5 rounded-2xl font-bold text-sm transition-all hover:shadow-[0_0_25px_rgba(168,85,247,0.25)]"
+                        >
+                            <Globe size={18} className="group-hover:rotate-12 transition-transform" />
+                            <span>کاوش دوره‌های عمومی</span>
+                        </button>
+                    </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {courses.map(course => <CourseCard key={course.id} course={course} onSelect={onSelectCourse} onEdit={onEditCourse} onDelete={onDeleteCourse} onTogglePublish={onTogglePublish} onCopyCourse={onCopyCourseContent} activeMenu={activeMenu} setActiveMenu={setActiveMenu} menuRef={menuRef} />)}
@@ -650,7 +767,15 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
     const curIdx = viewingItem ? items.findIndex(i => i.id === viewingItem.id) : -1;
     const prevItem = curIdx > 0 ? items[curIdx - 1] : null;
     const nextItem = curIdx !== -1 && curIdx < items.length - 1 ? items[curIdx + 1] : null;
-    const navItem = (item) => item.content ? setViewingItem(item) : onGenerateItem(item.id, autoGenerateSessionCovers);
+    const navItem = (item) => {
+        if (!item) return;
+        if (item.is_locked) {
+            const blocker = items.find(i => !i.is_locked && !i.quiz_passed);
+            if (onLockedItemClick) onLockedItemClick(item, blocker);
+            return;
+        }
+        return item.content ? setViewingItem(item) : onGenerateItem(item.id, autoGenerateSessionCovers);
+    };
 
     return (
         <div className="flex flex-col gap-8">
@@ -668,6 +793,9 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                             onNavItem={navItem} loadingItemId={loadingItemId}
                             isTimerPaused={isTimerPaused} setIsTimerPaused={setIsTimerPaused}
                             onManualTimeUpdate={onManualTimeUpdate}
+                            canManageMedia={!selectedCourse?.source_course_id}
+                            isCoursePublished={Boolean(selectedCourse?.is_published)}
+                            onRefreshCourse={onRefreshCourse}
                             onMobileOutlineClick={() => {
                                 setIsCoachMode(false);
                                 setIsMobileSidebarOpen(true);
@@ -740,6 +868,7 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                 <CourseRoadmap 
                     course={selectedCourse} sColor={sColor} onItemClick={navItem} viewingItem={viewingItem} 
                     autoGenerateSessionCovers={autoGenerateSessionCovers} setAutoGenerateSessionCovers={setAutoGenerateSessionCovers}
+                    batchGenState={batchGenState} onGenerateAll={onGenerateAll} onCancelGenerateAll={onCancelGenerateAll}
                 />
             )}
         </div>

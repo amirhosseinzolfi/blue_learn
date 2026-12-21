@@ -3,7 +3,7 @@ const {
     Bot, X, Send, Loader2, CheckCircle,
     Sparkles, Minimize, Settings, Plus, Edit2,
     Image, Palette, BarChart, Clock, BookOpen,
-    FileText, Layers, ChevronUp, ChevronDown, Trash2, Target, Users
+    FileText, Layers, ChevronUp, ChevronDown, Trash2, Target, Users, Globe, Video
 } = window.Icons;
 
 // ─── Blue AI Course Generator Chat Modal ───────────────────────────────────
@@ -1126,6 +1126,25 @@ function CourseGeneralTab({ form, setForm }) {
                 <label className={labelClass}>پیش‌نیازها</label>
                 <TagListEditor items={form.prerequisites || []} onChange={v => set({ prerequisites: v })} placeholder="یک پیش‌نیاز بنویسید و Enter بزنید..." />
             </div>
+            {!form.is_cloned && (
+                <label className="flex items-start gap-3 p-4 rounded-2xl bg-emerald-500/[0.07] border border-emerald-500/25 cursor-pointer hover:bg-emerald-500/10 transition-colors">
+                    <input
+                        type="checkbox"
+                        checked={Boolean(form.is_published)}
+                        onChange={(e) => set({ is_published: e.target.checked })}
+                        className="w-4 h-4 mt-0.5 accent-emerald-500 rounded cursor-pointer"
+                    />
+                    <div className="space-y-1">
+                        <span className="text-sm font-bold text-white flex items-center gap-2">
+                            <Globe size={15} className="text-emerald-400" />
+                            انتشار عمومی دوره برای همه کاربران
+                        </span>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                            با فعال کردن این گزینه، این دوره به‌همراه تمام ویدیوها و تصاویر جلساتش در بخش «دوره‌های عمومی» برای همه کاربران قابل مشاهده و ثبت‌نام خواهد بود.
+                        </p>
+                    </div>
+                </label>
+            )}
         </>
     );
 }
@@ -1185,10 +1204,11 @@ function CourseAppearanceTab({ form, setForm, coverInputRef }) {
     );
 }
 
-// Single editable session row inside a chapter (title/description/objectives/concepts + reorder/delete)
+// Single editable session row inside a chapter (title/description/objectives/concepts/media + reorder/delete)
 function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDown, isFirst, isLast, index }) {
     const [expanded, setExpanded] = useState(false);
     const set = (patch) => onChange({ ...session, ...patch });
+    const mediaCount = (session.media || []).length;
     return (
         <div className="bg-dark border border-purple-900/20 rounded-xl overflow-hidden">
             <div className="flex items-center gap-2 p-3">
@@ -1198,7 +1218,20 @@ function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDow
                     placeholder="عنوان جلسه"
                     className="flex-1 bg-dark-lightest border border-purple-900/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all min-w-0"
                 />
-                <button type="button" onClick={() => setExpanded(e => !e)} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all" title={expanded ? 'بستن جزئیات' : 'ویرایش جزئیات'}>
+                <button
+                    type="button"
+                    onClick={() => setExpanded(true)}
+                    className={`h-8 px-2.5 shrink-0 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all ${
+                        mediaCount > 0
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25'
+                            : 'text-slate-400 hover:text-primary hover:bg-primary/10'
+                    }`}
+                    title="افزودن ویدیو یا تصویر به این جلسه"
+                >
+                    <Video size={14} />
+                    {mediaCount > 0 && <span>{mediaCount}</span>}
+                </button>
+                <button type="button" onClick={() => setExpanded(e => !e)} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all" title={expanded ? 'بستن جزئیات' : 'ویرایش جزئیات و رسانه'}>
                     {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                 </button>
                 <button type="button" onClick={onMoveUp} disabled={isFirst} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all disabled:opacity-20 disabled:hover:bg-transparent" title="جابجایی به بالا">
@@ -1225,6 +1258,7 @@ function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDow
                         <label className="block text-xs font-medium text-slate-400 mb-1.5">مفاهیم کلیدی</label>
                         <TagListEditor items={session.key_concepts || []} onChange={v => set({ key_concepts: v })} placeholder="یک مفهوم بنویسید و Enter بزنید..." />
                     </div>
+                    <DraftSessionMediaEditor media={session.media || []} onChange={m => set({ media: m })} />
                 </div>
             )}
         </div>
@@ -1249,7 +1283,7 @@ function OutlineChapterEditor({ chapter, onChange, onRemove, onMoveUp, onMoveDow
         set({ sessions });
     };
     const addSession = () => set({
-        sessions: [...chapter.sessions, { id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [] }]
+        sessions: [...chapter.sessions, { id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [], media: [] }]
     });
 
     return (
@@ -1310,7 +1344,7 @@ function CourseOutlineTab({ chapters, setChapters }) {
     };
     const addChapter = () => setChapters([...chapters, {
         chapter_id: `ch_${Date.now()}`, title: '', description: '',
-        sessions: [{ id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [] }]
+        sessions: [{ id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [], media: [] }]
     }]);
 
     return (

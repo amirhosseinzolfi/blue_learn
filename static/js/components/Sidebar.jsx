@@ -1,19 +1,26 @@
 const { useState, useRef, useEffect } = React;
 const {
-    BookOpen, Layout, Zap, BarChart, Settings, Sparkles, Edit2
+    BookOpen, Layout, Zap, BarChart, Settings, Sparkles, Edit2, FileText
 } = window.Icons;
 
-// Minimal popover offering the two ways to start a new course: AI-guided or hand-authored
-function NewCourseMenu({ open, align, onPickSmart, onPickManual }) {
+// Minimal popover offering the three ways to start a new course: AI-guided, from own content, or hand-authored
+function NewCourseMenu({ open, align, onPickSmart, onPickSource, onPickManual }) {
     if (!open) return null;
     const posClass = align === 'mobile' ? 'absolute top-full mt-2 left-0' : 'absolute bottom-full mb-2 right-0';
     return (
-        <div className={`${posClass} z-50 min-w-[200px] bg-[#1a1525] border border-purple-500/20 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.5)] overflow-hidden backdrop-blur-sm`}>
+        <div className={`${posClass} z-50 min-w-[225px] bg-[#1a1525] border border-purple-500/20 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.5)] overflow-hidden backdrop-blur-sm`}>
             <button type="button" onClick={onPickSmart} className="w-full text-right px-4 py-3 flex items-center gap-3 text-slate-200 hover:bg-primary/10 hover:text-primary transition-colors">
                 <Sparkles size={16} className="text-primary shrink-0" />
                 <span className="flex flex-col items-start">
                     <span className="text-xs font-bold">ساخت هوشمند</span>
                     <span className="text-[10px] opacity-60">با هوش مصنوعی بلو</span>
+                </span>
+            </button>
+            <button type="button" onClick={onPickSource} className="w-full text-right px-4 py-3 flex items-center gap-3 text-slate-200 hover:bg-primary/10 hover:text-primary transition-colors border-t border-purple-500/10">
+                <FileText size={16} className="text-emerald-400 shrink-0" />
+                <span className="flex flex-col items-start">
+                    <span className="text-xs font-bold">ساخت از محتوای خودم</span>
+                    <span className="text-[10px] opacity-60">PDF، Word، متن یا جزوه</span>
                 </span>
             </button>
             <button type="button" onClick={onPickManual} className="w-full text-right px-4 py-3 flex items-center gap-3 text-slate-200 hover:bg-primary/10 hover:text-primary transition-colors border-t border-purple-500/10">
@@ -27,7 +34,7 @@ function NewCourseMenu({ open, align, onPickSmart, onPickManual }) {
     );
 }
 
-function Sidebar({ currentView, onNavigate, onOpenChatModal, onOpenCourseCreateModal, onLogout }) {
+function Sidebar({ currentView, onNavigate, onOpenChatModal, onOpenSourceCourseModal, onOpenCourseCreateModal, onLogout }) {
     const navItems = [
         { view: 'courses', icon: Layout, label: 'دوره‌ها' },
         { view: 'micro', icon: Zap, label: 'میکرو دوره‌ها' },
@@ -101,6 +108,7 @@ function Sidebar({ currentView, onNavigate, onOpenChatModal, onOpenCourseCreateM
                         <NewCourseMenu
                             open={desktopMenuOpen} align="desktop"
                             onPickSmart={() => { setDesktopMenuOpen(false); onOpenChatModal(); }}
+                            onPickSource={() => { setDesktopMenuOpen(false); onOpenSourceCourseModal(); }}
                             onPickManual={() => { setDesktopMenuOpen(false); onOpenCourseCreateModal(); }}
                         />
                     </div>
@@ -138,6 +146,7 @@ function Sidebar({ currentView, onNavigate, onOpenChatModal, onOpenCourseCreateM
                         <NewCourseMenu
                             open={mobileMenuOpen} align="mobile"
                             onPickSmart={() => { setMobileMenuOpen(false); onOpenChatModal(); }}
+                            onPickSource={() => { setMobileMenuOpen(false); onOpenSourceCourseModal(); }}
                             onPickManual={() => { setMobileMenuOpen(false); onOpenCourseCreateModal(); }}
                         />
                     </div>

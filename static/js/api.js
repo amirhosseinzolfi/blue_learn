@@ -80,6 +80,97 @@ const api = {
     chatCourseGen: (messages, level = null, duration_sessions = null, learning_style = null, conversation_summary = null, profile = null) => 
         api.post('/chat/course-generator', { messages, level, duration_sessions, learning_style, conversation_summary, profile }),
 
+    // ── Session Media (Images, Uploaded Videos, Aparat/YouTube/Vimeo Embeds) ──
+    uploadDraftMedia: (file, onProgress = null) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return axios.post(`${API_BASE}/media/upload-draft`, fd, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: (evt) => {
+                if (onProgress && evt.total) {
+                    onProgress(Math.min(100, Math.round((evt.loaded * 100) / evt.total)));
+                }
+            }
+        }).then(r => r.data);
+    },
+    parseMediaLink: (payload) => api.post('/media/parse-link', payload),
+    fetchItemMedia: (itemId) => api.get(`/items/${itemId}/media`),
+    uploadItemMedia: (itemId, file, title = '', caption = '', position = 'top', onProgress = null) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('title', title || '');
+        fd.append('caption', caption || '');
+        fd.append('position', position || 'top');
+        return axios.post(`${API_BASE}/items/${itemId}/media/upload`, fd, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: (evt) => {
+                if (onProgress && evt.total) {
+                    onProgress(Math.min(100, Math.round((evt.loaded * 100) / evt.total)));
+                }
+            }
+        }).then(r => r.data);
+    },
+    addItemMediaLink: (itemId, payload) => api.post(`/items/${itemId}/media/link`, payload),
+    updateItemMedia: (itemId, mediaId, payload) => api.patch(`/items/${itemId}/media/${mediaId}`, payload),
+    deleteItemMedia: (itemId, mediaId) => api.delete(`/items/${itemId}/media/${mediaId}`),
+
+    // ── Source-Grounded Course Generation (PDF / Word / TXT / MD / Raw Text) ──
+    extractSourcePreview: (formData) =>
+        api.post('/courses/from-source/extract', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
+    analyzeSourceCourse: (formData) =>
+        api.post('/courses/from-source/analyze', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
+    confirmSourceCourse: (payload) =>
+        api.post('/courses/from-source/confirm', payload),
+
+    generateAllSessionsStream: async (courseId, generateCover = false, onEvent = null, signal = null) => {
+        const headers = {};
+        const token = localStorage.getItem('token');
+        if (token) {
+            headers['Authorization'] = `Bearer ${token}`;
+        }
+        const res = await fetch(`${API_BASE}/courses/${courseId}/generate-all?generate_cover=${generateCover ? 'true' : 'false'}`, {
+            method: 'POST',
+            headers,
+            signal
+        });
+        if (!res.ok) {
+            let detail = 'خطا در تولید یکجای جلسات';
+            try {
+                const errJson = await res.json();
+                if (errJson?.detail) detail = errJson.detail;
+            } catch {}
+            throw new Error(detail);
+        }
+        const reader = res.body.getReader();
+        const dec = new TextDecoder('utf-8');
+        let buffer = '';
+        while (true) {
+            const { value, done } = await reader.read();
+            if (value) {
+                buffer += dec.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed) continue;
+                    try {
+                        const evt = JSON.parse(trimmed);
+                        if (onEvent) onEvent(evt);
+                    } catch (parseErr) {
+                        console.warn('NDJSON parse warning:', parseErr);
+                    }
+                }
+            }
+            if (done) break;
+        }
+        if (buffer.trim()) {
+            try {
+                const evt = JSON.parse(buffer.trim());
+                if (onEvent) onEvent(evt);
+            } catch {}
+        }
+    },
+
     coachStream: async (courseId, itemId, message, onChunk, action = null, images = null, audio = null) => {
         const headers = { 'Content-Type': 'application/json' };
         const token = localStorage.getItem('token');

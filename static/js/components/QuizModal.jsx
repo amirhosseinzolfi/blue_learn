@@ -1,8 +1,8 @@
-const { X, CheckCircle, Trophy, RefreshCw, Sparkles, Loader2, Target } = window.Icons;
+const { X, CheckCircle, Trophy, RefreshCw, Sparkles, Loader2, Target, ChevronLeft } = window.Icons;
 
 const OPTION_LETTERS_FA = ['الف', 'ب', 'ج', 'د'];
 
-function QuizModal({ item, onClose, onQuizSubmitted }) {
+function QuizModal({ item, onClose, onQuizSubmitted, onGoToNextSession }) {
     const [loading, setLoading] = React.useState(true);
     const [submitting, setSubmitting] = React.useState(false);
     const [error, setError] = React.useState(null);
@@ -231,9 +231,17 @@ function QuizModal({ item, onClose, onQuizSubmitted }) {
                                             <p className="text-xs text-slate-200 mt-1">
                                                 پاسخ صحیح: <span className="font-bold text-white">{result.correct_count}</span> از {result.total_questions} سوال
                                             </p>
-                                            <p className="text-[11px] text-slate-300/90 mt-1">
-                                                نمره در پروفایل شما ثبت شد و پروفایل شناختی و گراف دانش در حال به‌روزرسانی هستند.
-                                            </p>
+                                            {result.passed || result.quiz_passed ? (
+                                                <p className="text-[11px] text-emerald-300 font-semibold mt-1">
+                                                    {result.unlocked_next_item_title
+                                                        ? `جلسه بعدی («${result.unlocked_next_item_title}») برای شما باز شد!`
+                                                        : 'نمره قبولی (۷۰٪+) را کسب کردید و در پروفایل شما ثبت شد.'}
+                                                </p>
+                                            ) : (
+                                                <p className="text-[11px] text-amber-300 font-semibold mt-1">
+                                                    برای باز شدن جلسه بعدی نیاز به کسب حداقل ۷۰٪ نمره قبولی دارید. می‌توانید دوباره آزمون دهید.
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="text-center shrink-0">
@@ -377,13 +385,25 @@ function QuizModal({ item, onClose, onQuizSubmitted }) {
                                         <RefreshCw size={13} /> طراحی ۵ سوال جدید
                                     </button>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={onClose}
-                                    className="px-6 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-200 text-xs font-bold transition-colors"
-                                >
-                                    بستن کارنامه
-                                </button>
+                                <div className="flex items-center gap-2">
+                                    {(result.passed || result.quiz_passed) && onGoToNextSession && (
+                                        <button
+                                            type="button"
+                                            onClick={onGoToNextSession}
+                                            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:brightness-110 text-white text-xs font-bold transition-all shadow-lg shadow-emerald-500/20"
+                                        >
+                                            <span>رفتن به جلسه بعد</span>
+                                            <ChevronLeft size={15} />
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={onClose}
+                                        className="px-5 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-xs font-bold transition-colors"
+                                    >
+                                        بستن کارنامه
+                                    </button>
+                                </div>
                             </>
                         )}
                     </div>
