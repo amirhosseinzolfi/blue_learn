@@ -169,6 +169,7 @@ class SettingsSchema(BaseModel):
     name: Optional[str] = None
     age: Optional[str] = None
     education: Optional[str] = None
+    department: Optional[str] = None
     background_experience: Optional[str] = None
     additional_info: Optional[str] = None
 

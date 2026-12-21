@@ -9,17 +9,18 @@ from app.config import settings as app_settings, get_env_api_key
 def get_default_settings() -> Dict[str, Any]:
     """Returns default AI model and feature values (overridable via .env)."""
     return {
-        "content_model": (os.getenv("AVALAI_CONTENT_MODEL") or app_settings.avalai_content_model or "gpt-4o-mini").strip(),
-        "coach_model": (os.getenv("AVALAI_COACH_MODEL") or app_settings.avalai_coach_model or "gpt-4o-mini").strip(),
-        "knowledge_model": (os.getenv("AVALAI_KNOWLEDGE_MODEL") or app_settings.avalai_knowledge_model or "gpt-4o-mini").strip(),
-        "image_model": (os.getenv("AVALAI_IMAGE_MODEL") or app_settings.avalai_image_model or "dall-e-3").strip(),
+        "content_model": (os.getenv("AVALAI_CONTENT_MODEL") or app_settings.avalai_content_model or "gemini-flash-lite-latest").strip(),
+        "coach_model": (os.getenv("AVALAI_COACH_MODEL") or app_settings.avalai_coach_model or "gemini-flash-lite-latest").strip(),
+        "knowledge_model": (os.getenv("AVALAI_KNOWLEDGE_MODEL") or app_settings.avalai_knowledge_model or "gemini-flash-lite-latest").strip(),
+        "image_model": (os.getenv("AVALAI_IMAGE_MODEL") or app_settings.avalai_image_model or "gemini-flash-lite-latest").strip(),
         "auto_generate_covers": False,
     }
 
 
 AVAILABLE_MODELS = {
     "text": [
-        {"id": "gpt-4o-mini", "label": "GPT-4o Mini", "description": "سریع، دقیق و اقتصادی (پیشنهادی)"},
+        {"id": "gemini-flash-lite-latest", "label": "Gemini Flash Lite Latest", "description": "سریع، اقتصادی و پیش‌فرض سیستم (پیشنهادی)"},
+        {"id": "gpt-4o-mini", "label": "GPT-4o Mini", "description": "سریع، دقیق و اقتصادی"},
         {"id": "gpt-4o", "label": "GPT-4o", "description": "قدرتمند و متعادل برای تولید محتوای عمیق"},
         {"id": "gpt-4.1-mini", "label": "GPT-4.1 Mini", "description": "نسل جدید، سریع با دقت بالا"},
         {"id": "gpt-4.1", "label": "GPT-4.1", "description": "بسیار دقیق برای مباحث تخصصی و کدنویسی"},
@@ -29,7 +30,8 @@ AVAILABLE_MODELS = {
         {"id": "deepseek-chat", "label": "DeepSeek Chat", "description": "بسیار اقتصادی با عملکرد مناسب"},
     ],
     "image": [
-        {"id": "dall-e-3", "label": "DALL-E 3", "description": "تولید تصویر باکیفیت (پیش‌فرض)"},
+        {"id": "gemini-flash-lite-latest", "label": "Gemini Flash Lite Latest", "description": "مدل پیش‌فرض سیستم"},
+        {"id": "dall-e-3", "label": "DALL-E 3", "description": "تولید تصویر باکیفیت"},
         {"id": "gpt-image-1", "label": "GPT Image 1", "description": "نسل جدید تولید تصویر OpenAI"},
         {"id": "gemini-2.5-flash-image", "label": "Gemini 2.5 Flash Image", "description": "تولید تصویر سریع گوگل"},
         {"id": "imagen-3.0-generate-002", "label": "Imagen 3", "description": "کیفیت بصری بالا از گوگل"},
@@ -88,6 +90,7 @@ def resolve_user_ai_config(db: Session, user_id: int) -> Dict[str, Any]:
         user_info = (
             f"Name: {us.name or 'N/A'}\n"
             f"Age: {us.age or 'N/A'}\n"
+            f"Department: {us.department or 'N/A'}\n"
             f"Education: {us.education or 'N/A'}\n"
             f"Experience: {us.background_experience or 'N/A'}\n"
             f"Additional Info: {us.additional_info or 'N/A'}"

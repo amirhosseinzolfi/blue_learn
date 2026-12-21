@@ -34,6 +34,7 @@ def _serialize_settings(us: models.UserSettings) -> dict:
         "name":                  us.name or "",
         "age":                   us.age or "",
         "education":             us.education or "",
+        "department":            us.department or "",
         "background_experience": us.background_experience or "",
         "additional_info":       us.additional_info or "",
         # Metadata for UI status badges & model dropdowns
@@ -116,6 +117,9 @@ def update_settings(
     if settings_data.education is not None:
         us.education = settings_data.education
         user_profile.education_level = settings_data.education
+    if settings_data.department is not None:
+        us.department = settings_data.department.strip()
+        user_profile.department = settings_data.department.strip()
     if settings_data.background_experience is not None:
         us.background_experience = settings_data.background_experience
         user_profile.background_experience = settings_data.background_experience

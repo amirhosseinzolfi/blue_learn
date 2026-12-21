@@ -7,6 +7,7 @@ function AuthView({ onAuthSuccess }) {
     const [fullName, setFullName] = React.useState('');
     const [age, setAge] = React.useState('');
     const [jobEducation, setJobEducation] = React.useState('');
+    const [department, setDepartment] = React.useState('');
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState('');
     const [showPassword, setShowPassword] = React.useState(false);
@@ -18,6 +19,7 @@ function AuthView({ onAuthSuccess }) {
             setFullName('');
             setAge('');
             setJobEducation('');
+            setDepartment('');
         }
     }, [isLogin]);
 
@@ -38,6 +40,10 @@ function AuthView({ onAuthSuccess }) {
                 setError('لطفاً سن خود را وارد کنید.');
                 return;
             }
+            if (!department) {
+                setError('لطفاً دپارتمان خود را انتخاب کنید.');
+                return;
+            }
         }
 
         setLoading(true);
@@ -46,7 +52,7 @@ function AuthView({ onAuthSuccess }) {
             if (isLogin) {
                 res = await api.login(username.trim(), password);
             } else {
-                res = await api.register(username.trim(), password, fullName.trim(), age.trim(), jobEducation.trim());
+                res = await api.register(username.trim(), password, fullName.trim(), age.trim(), jobEducation.trim(), department);
             }
             
             localStorage.setItem('token', res.token);
@@ -66,12 +72,12 @@ function AuthView({ onAuthSuccess }) {
     };
 
     return (
-        <div className="min-h-screen w-full flex items-center justify-center relative overflow-hidden bg-[#07070e] font-sans selection:bg-primary/30 select-none">
+        <div className="min-h-screen w-full flex items-center justify-center relative overflow-y-auto py-8 bg-[#07070e] font-sans selection:bg-primary/30 select-none">
             {/* Ambient Background Decorative Glows */}
             <div className="absolute top-[-10%] right-[-10%] w-[50vw] h-[50vw] rounded-full bg-primary/10 blur-[150px] animate-pulse duration-[8000ms] pointer-events-none"></div>
             <div className="absolute bottom-[-10%] left-[-10%] w-[50vw] h-[50vw] rounded-full bg-blue-500/10 blur-[150px] animate-pulse duration-[10000ms] pointer-events-none"></div>
 
-            <div className="w-full max-w-[460px] mx-4 relative z-10 animate-in fade-in zoom-in-95 duration-700">
+            <div className={`w-full mx-4 relative z-10 animate-in fade-in zoom-in-95 duration-500 transition-[max-width] ${isLogin ? 'max-w-[460px]' : 'max-w-[780px]'}`}>
                 
                 {/* Glowing Outer Shadow Border Card */}
                 <div className="bg-dark-lighter/45 backdrop-blur-3xl border border-white/[0.04] rounded-[2.5rem] p-8 md:p-10 shadow-[0_20px_50px_rgba(0,0,0,0.6)] relative overflow-hidden">
@@ -106,7 +112,7 @@ function AuthView({ onAuthSuccess }) {
 
                     {/* Form Fields */}
                     <form onSubmit={handleSubmit} className="space-y-5">
-                        
+                        <div className={isLogin ? 'space-y-5' : 'grid grid-cols-1 sm:grid-cols-2 gap-4'}>
                         {/* Username */}
                         <div className="group">
                             <label className="block text-[13px] font-medium text-slate-400 mb-2 group-focus-within:text-primary transition-colors pr-1">
@@ -220,7 +226,7 @@ function AuthView({ onAuthSuccess }) {
                                 </div>
 
                                 {/* Job or Education */}
-                                <div className="group animate-in slide-in-from-top-2 duration-300">
+                                <div className="group sm:col-span-2 animate-in slide-in-from-top-2 duration-300">
                                     <label className="block text-[13px] font-medium text-slate-400 mb-2 group-focus-within:text-primary transition-colors pr-1 flex items-center justify-between">
                                         <span>شغل یا تحصیلات</span>
                                         <span className="text-[10px] text-slate-500 font-normal">اختیاری</span>
@@ -243,6 +249,18 @@ function AuthView({ onAuthSuccess }) {
                                     </div>
                                 </div>
                             </React.Fragment>
+                        )}
+                        </div>
+
+                        {!isLogin && (
+                            <div className="pt-1 animate-in slide-in-from-top-2 duration-300">
+                                <DepartmentPicker
+                                    value={department}
+                                    onChange={setDepartment}
+                                    compact={true}
+                                    required={true}
+                                />
+                            </div>
                         )}
 
                         {/* Submit Button */}

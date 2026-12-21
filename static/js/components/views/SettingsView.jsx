@@ -1,16 +1,17 @@
 const { CheckCircle, User, Zap, RefreshCw } = window.Icons;
 
 const FALLBACK_DEFAULT_MODELS = {
-    content_model: 'gpt-4o-mini',
-    coach_model: 'gpt-4o-mini',
-    knowledge_model: 'gpt-4o-mini',
-    image_model: 'dall-e-3',
+    content_model: 'gemini-flash-lite-latest',
+    coach_model: 'gemini-flash-lite-latest',
+    knowledge_model: 'gemini-flash-lite-latest',
+    image_model: 'gemini-flash-lite-latest',
     auto_generate_covers: false,
 };
 
 const FALLBACK_AVAILABLE_MODELS = {
     text: [
-        { id: 'gpt-4o-mini', label: 'GPT-4o Mini', description: 'سریع، دقیق و اقتصادی (پیشنهادی)' },
+        { id: 'gemini-flash-lite-latest', label: 'Gemini Flash Lite Latest', description: 'سریع، اقتصادی و پیش‌فرض سیستم (پیشنهادی)' },
+        { id: 'gpt-4o-mini', label: 'GPT-4o Mini', description: 'سریع، دقیق و اقتصادی' },
         { id: 'gpt-4o', label: 'GPT-4o', description: 'قدرتمند و متعادل برای تولید محتوای عمیق' },
         { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini', description: 'نسل جدید، سریع با دقت بالا' },
         { id: 'gpt-4.1', label: 'GPT-4.1', description: 'بسیار دقیق برای مباحث تخصصی و کدنویسی' },
@@ -20,7 +21,8 @@ const FALLBACK_AVAILABLE_MODELS = {
         { id: 'deepseek-chat', label: 'DeepSeek Chat', description: 'بسیار اقتصادی با عملکرد مناسب' },
     ],
     image: [
-        { id: 'dall-e-3', label: 'DALL-E 3', description: 'تولید تصویر باکیفیت (پیش‌فرض)' },
+        { id: 'gemini-flash-lite-latest', label: 'Gemini Flash Lite Latest', description: 'مدل پیش‌فرض سیستم' },
+        { id: 'dall-e-3', label: 'DALL-E 3', description: 'تولید تصویر باکیفیت' },
         { id: 'gpt-image-1', label: 'GPT Image 1', description: 'نسل جدید تولید تصویر OpenAI' },
         { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image', description: 'تولید تصویر سریع گوگل' },
         { id: 'imagen-3.0-generate-002', label: 'Imagen 3', description: 'کیفیت بصری بالا از گوگل' },
@@ -430,6 +432,11 @@ function SettingsView({ settings, setSettings, settingsMeta, onSave, saved, savi
                                     </div>
 
                                     {renderTextInput('education', 'تحصیلات یا حوزه کاری', 'text', 'مثال: دانشجوی مهندسی کامپیوتر')}
+
+                                    <DepartmentPicker
+                                        value={settings.department || ''}
+                                        onChange={(val) => setSettings(s => ({ ...s, department: val }))}
+                                    />
 
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                                         {renderTextarea('background_experience', 'تجربیات و مهارت‌ها', 'تخصص‌ها و علاقه‌مندی‌های خود را خلاصه بنویسید...')}

@@ -31,10 +31,10 @@ from app.services.source_ingestion_service import ensure_full_chunk_coverage
 # 1. LLM ENGINE INSTANTIATIONS
 # ==========================================
 
-DEFAULT_CONTENT_MODEL   = os.getenv("AVALAI_CONTENT_MODEL", "gpt-4o-mini")
-DEFAULT_COACH_MODEL     = os.getenv("AVALAI_COACH_MODEL", "gpt-4o-mini")
-DEFAULT_KNOWLEDGE_MODEL = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gpt-4o-mini")
-DEFAULT_IMAGE_MODEL     = os.getenv("AVALAI_IMAGE_MODEL", "dall-e-3")
+DEFAULT_CONTENT_MODEL   = os.getenv("AVALAI_CONTENT_MODEL", "gemini-flash-lite-latest")
+DEFAULT_COACH_MODEL     = os.getenv("AVALAI_COACH_MODEL", "gemini-flash-lite-latest")
+DEFAULT_KNOWLEDGE_MODEL = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gemini-flash-lite-latest")
+DEFAULT_IMAGE_MODEL     = os.getenv("AVALAI_IMAGE_MODEL", "gemini-flash-lite-latest")
 
 def _resolve_api_key(user_api_key: Optional[str] = None) -> str:
     """Returns the user's API key if set, otherwise falls back to .env AVALAI_API_KEY."""

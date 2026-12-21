@@ -134,7 +134,7 @@ def run_migrations():
                 pass
 
             # User Profiles Columns
-            for col in ["name", "age", "education_level", "background_experience", "primary_goals", "additional_info", "created_at"]:
+            for col in ["name", "age", "education_level", "department", "background_experience", "primary_goals", "additional_info", "created_at"]:
                 try:
                     conn.execute(text(f"ALTER TABLE user_profiles ADD COLUMN {col} VARCHAR"))
                     conn.commit()
@@ -289,6 +289,7 @@ def run_migrations():
 
             # Add new per-user model columns to existing user_settings rows
             for col_name, col_def in [
+                ("department",           "VARCHAR(255)"),
                 ("image_api_key",        "VARCHAR(255)"),
                 ("content_model",        "VARCHAR(255)"),
                 ("coach_model",          "VARCHAR(255)"),

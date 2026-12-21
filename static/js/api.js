@@ -21,7 +21,7 @@ const api = {
     delete: (path) => axios.delete(`${API_BASE}${path}`).then(r => r.data),
 
     login:    (username, password) => api.post('/login', { username, password }),
-    register: (username, password, full_name, age, job_education) => api.post('/register', { username, password, full_name, age, job_education }),
+    register: (username, password, full_name, age, job_education, department = '') => api.post('/register', { username, password, full_name, age, job_education, department }),
     fetchMe:  () => api.get('/me'),
 
     fetchCourses:  () => api.get('/courses/'),

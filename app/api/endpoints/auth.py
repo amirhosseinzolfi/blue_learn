@@ -108,6 +108,7 @@ class RegisterRequest(BaseModel):
     full_name: str
     age: str
     job_education: str = ""
+    department: str = ""
 
 @router.post("/register")
 def register(req: RegisterRequest, db: Session = Depends(get_db)):
@@ -135,6 +136,7 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     full_name_clean = req.full_name.strip() if req.full_name else username
     age_clean = req.age.strip() if req.age else ""
     job_edu_clean = req.job_education.strip() if req.job_education else ""
+    department_clean = req.department.strip() if req.department else ""
 
     from app.services.settings_service import get_default_settings
     defaults = get_default_settings()
@@ -144,6 +146,7 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
         name=full_name_clean,
         age=age_clean,
         education=job_edu_clean,
+        department=department_clean,
         content_model=defaults["content_model"],
         coach_model=defaults["coach_model"],
         knowledge_model=defaults["knowledge_model"],
@@ -157,8 +160,9 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
         name=full_name_clean,
         age=age_clean,
         education_level=job_edu_clean,
-        primary_goals="??????? ? ????? ????",
-        background_experience="?? ???? ??????? ?? ?? ??? ??? ???? ???????."
+        department=department_clean,
+        primary_goals="یادگیری و توسعه فردی",
+        background_experience="در حال یادگیری و ارتقای مهارت‌های تخصصی در سازمان."
     )
     db.add(profile_obj)
     db.commit()

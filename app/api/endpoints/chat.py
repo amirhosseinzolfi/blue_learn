@@ -243,6 +243,7 @@ def chat_coach_endpoint(
             parts.append(
                 f"- Name: {user_settings.name or current_user.username}\n"
                 f"- Age: {user_settings.age or 'N/A'}\n"
+                f"- Department: {user_settings.department or 'N/A'}\n"
                 f"- Education/Job: {user_settings.education or 'N/A'}\n"
                 f"- Background & Experience: {user_settings.background_experience or 'N/A'}\n"
                 f"- Additional Notes: {user_settings.additional_info or 'N/A'}"

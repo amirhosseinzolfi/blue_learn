@@ -58,7 +58,7 @@ function App() {
     const [stats, setStats] = useState({ total_courses: 0, completed_courses: 0, total_sessions: 0, total_completed_sessions: 0, total_study_time: 0, recent_completed: [], activity_data: [] });
     const [insights, setInsights] = useState([]);
     const [isInsightLoading, setIsInsightLoading] = useState(false);
-    const [settings, setSettings] = useState({ google_api_key: '', image_api_key: '', content_model: 'gpt-4o-mini', coach_model: 'gpt-4o-mini', knowledge_model: 'gpt-4o-mini', image_model: 'dall-e-3', auto_generate_covers: false });
+    const [settings, setSettings] = useState({ google_api_key: '', image_api_key: '', content_model: 'gemini-flash-lite-latest', coach_model: 'gemini-flash-lite-latest', knowledge_model: 'gemini-flash-lite-latest', image_model: 'gemini-flash-lite-latest', auto_generate_covers: false });
     const [settingsMeta, setSettingsMeta] = useState({ has_user_api_key: false, has_env_api_key: false, active_api_key_source: 'none', defaults: null, available_models: null });
     const [settingsSaved, setSettingsSaved] = useState(false);
     const [settingsSaving, setSettingsSaving] = useState(false);
@@ -127,7 +127,7 @@ function App() {
         setDailyMicroCourses([]);
         setStats({ total_courses: 0, completed_courses: 0, total_sessions: 0, total_completed_sessions: 0, total_study_time: 0, recent_completed: [], activity_data: [] });
         setInsights([]);
-        setSettings({ google_api_key: '', image_api_key: '', content_model: 'gpt-4o-mini', coach_model: 'gpt-4o-mini', knowledge_model: 'gpt-4o-mini', image_model: 'dall-e-3', auto_generate_covers: false });
+        setSettings({ google_api_key: '', image_api_key: '', content_model: 'gemini-flash-lite-latest', coach_model: 'gemini-flash-lite-latest', knowledge_model: 'gemini-flash-lite-latest', image_model: 'gemini-flash-lite-latest', auto_generate_covers: false });
         setSettingsMeta({ has_user_api_key: false, has_env_api_key: false, active_api_key_source: 'none', defaults: null, available_models: null });
         setCurrentView('courses');
     };
@@ -138,14 +138,15 @@ function App() {
         setSettings({
             google_api_key:        d.google_api_key || '',
             image_api_key:         d.image_api_key || '',
-            content_model:         d.content_model || defs.content_model || 'gpt-4o-mini',
-            coach_model:           d.coach_model || defs.coach_model || 'gpt-4o-mini',
-            knowledge_model:       d.knowledge_model || defs.knowledge_model || 'gpt-4o-mini',
-            image_model:           d.image_model || defs.image_model || 'dall-e-3',
+            content_model:         d.content_model || defs.content_model || 'gemini-flash-lite-latest',
+            coach_model:           d.coach_model || defs.coach_model || 'gemini-flash-lite-latest',
+            knowledge_model:       d.knowledge_model || defs.knowledge_model || 'gemini-flash-lite-latest',
+            image_model:           d.image_model || defs.image_model || 'gemini-flash-lite-latest',
             auto_generate_covers:  d.auto_generate_covers !== undefined ? d.auto_generate_covers : false,
             name:                  d.name || '',
             age:                   d.age || '',
             education:             d.education || '',
+            department:            d.department || '',
             background_experience: d.background_experience || '',
             additional_info:       d.additional_info || ''
         });
