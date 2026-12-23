@@ -759,22 +759,13 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
             <>
                 <div className="flex items-center justify-between gap-4 flex-wrap mb-8">
                     <h2 className="text-2xl font-bold flex items-center gap-3 text-white"><Layout className="text-primary" size={28} /> دوره‌های شما</h2>
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                        <button
-                            onClick={onOpenSourceCourseModal}
-                            className="group flex items-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 hover:border-emerald-500/50 text-emerald-300 px-4 py-2.5 rounded-2xl font-bold text-sm transition-all"
-                        >
-                            <FileText size={17} />
-                            <span>ساخت از محتوای خودم</span>
-                        </button>
-                        <button
-                            onClick={onOpenGlobalCourses}
-                            className="group flex items-center gap-2 bg-primary/10 hover:bg-primary/20 border border-primary/25 hover:border-primary/50 text-primary px-5 py-2.5 rounded-2xl font-bold text-sm transition-all hover:shadow-[0_0_25px_rgba(168,85,247,0.25)]"
-                        >
-                            <Globe size={18} className="group-hover:rotate-12 transition-transform" />
-                            <span>کاوش دوره‌های عمومی</span>
-                        </button>
-                    </div>
+                    <button
+                        onClick={onOpenGlobalCourses}
+                        className="group flex items-center gap-2 bg-primary/10 hover:bg-primary/20 border border-primary/25 hover:border-primary/50 text-primary px-5 py-2.5 rounded-2xl font-bold text-sm transition-all hover:shadow-[0_0_25px_rgba(168,85,247,0.25)]"
+                    >
+                        <Globe size={18} className="group-hover:rotate-12 transition-transform" />
+                        <span>کاوش دوره‌های عمومی</span>
+                    </button>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {courses.map(course => <CourseCard key={course.id} course={course} onSelect={onSelectCourse} onEdit={onEditCourse} onDelete={onDeleteCourse} onTogglePublish={onTogglePublish} onCopyCourse={onCopyCourseContent} activeMenu={activeMenu} setActiveMenu={setActiveMenu} menuRef={menuRef} />)}
