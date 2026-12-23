@@ -54,7 +54,7 @@ function useStudyTimer(viewingItem, currentView, isCoachMode, onTimeSync) {
         setStudyTimer(initialTime);
         studyTimerRef.current = initialTime;
         lastSyncedTimeRef.current = initialTime;
-        setIsPaused(false);
+        setIsPaused(Boolean(viewingItem.is_completed));
         wasAutoPausedRef.current = false;
     }, [viewingItem?.id]);
 

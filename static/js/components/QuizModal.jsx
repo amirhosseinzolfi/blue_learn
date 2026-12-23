@@ -58,12 +58,6 @@ function QuizModal({ item, onClose, onQuizSubmitted, onGoToNextSession }) {
         }
     };
 
-    const handleRetakeSame = () => {
-        setResult(null);
-        setAnswers({});
-        setError(null);
-    };
-
     const getScoreColor = (score) => {
         if (score >= 80) return { text: 'text-emerald-400', bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', label: 'عالی! تسلط کامل' };
         if (score >= 70) return { text: 'text-sky-400', bg: 'bg-sky-500/15', border: 'border-sky-500/30', label: 'قبول شدید!' };
@@ -85,18 +79,6 @@ function QuizModal({ item, onClose, onQuizSubmitted, onGoToNextSession }) {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                        {!loading && quiz && (
-                            <button
-                                type="button"
-                                onClick={() => loadQuiz(true)}
-                                disabled={loading || submitting}
-                                title="طراحی ۵ سوال جدید توسط هوش مصنوعی"
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-colors disabled:opacity-50"
-                            >
-                                <RefreshCw size={13} />
-                                <span className="hidden sm:inline">سوالات جدید</span>
-                            </button>
-                        )}
                         <button
                             type="button"
                             onClick={onClose}
@@ -372,17 +354,11 @@ function QuizModal({ item, onClose, onQuizSubmitted, onGoToNextSession }) {
                                 <div className="flex items-center gap-2">
                                     <button
                                         type="button"
-                                        onClick={handleRetakeSame}
-                                        className="px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-xs font-bold transition-colors"
-                                    >
-                                        آزمون مجدد
-                                    </button>
-                                    <button
-                                        type="button"
                                         onClick={() => loadQuiz(true)}
                                         className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary/15 hover:bg-primary/25 border border-primary/30 text-purple-200 text-xs font-bold transition-colors"
                                     >
-                                        <RefreshCw size={13} /> طراحی ۵ سوال جدید
+                                        <RefreshCw size={13} />
+                                        <span>{(result.passed || result.quiz_passed) ? 'طراحی ۵ سوال جدید' : 'آزمون مجدد با ۵ سوال جدید'}</span>
                                     </button>
                                 </div>
                                 <div className="flex items-center gap-2">

@@ -1356,6 +1356,7 @@ def generate_session_quiz(
     learning_objectives: Optional[List[str]] = None,
     key_concepts: Optional[List[str]] = None,
     num_questions: int = 5,
+    previous_questions: Optional[List[str]] = None,
     api_key: Optional[str] = None,
     content_model: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
@@ -1375,14 +1376,26 @@ def generate_session_quiz(
     objectives_str = ", ".join(learning_objectives) if learning_objectives else "Not provided"
     concepts_str = ", ".join(key_concepts) if key_concepts else "Not provided"
 
+    prev_block = ""
+    if previous_questions:
+        cleaned_prev = [q.strip() for q in previous_questions if q and q.strip()][:15]
+        if cleaned_prev:
+            prev_list = "\n".join([f"- {q}" for q in cleaned_prev])
+            prev_block = (
+                "\n\nPreviously asked questions (DO NOT repeat or paraphrase these; "
+                "generate completely new questions testing other parts/angles of the lesson):\n"
+                f"{prev_list}"
+            )
+
     system_prompt = prompts.SESSION_QUIZ_SYSTEM_PROMPT.format(num_questions=num_questions)
     user_prompt = (
         f"Course Title: {course_title}\n"
         f"Session Title: {session_title}\n"
         f"Learning Objectives: {objectives_str}\n"
         f"Key Concepts: {concepts_str}\n\n"
-        f"--- Lesson Content ---\n{content_snippet}\n\n"
-        f"Generate exactly {num_questions} multiple-choice questions now."
+        f"--- Lesson Content ---\n{content_snippet}"
+        f"{prev_block}\n\n"
+        f"Generate exactly {num_questions} distinct multiple-choice questions now."
     )
 
     llm = get_content_llm(api_key, content_model)

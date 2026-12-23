@@ -200,13 +200,28 @@ function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete
 }
 
 
-function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSessionMenuOpen, sessionMenuRef, onBack, onCopy, copied, onRegenerate, onComplete, onQuizSubmitted, prevItem, nextItem, onNavItem, loadingItemId, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onMobileOutlineClick, canManageMedia, isCoursePublished, onRefreshCourse }) {
+function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSessionMenuOpen, sessionMenuRef, onBack, onCopy, copied, onRegenerate, onSyncStudyTime, onQuizSubmitted, prevItem, nextItem, onNavItem, loadingItemId, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onMobileOutlineClick, canManageMedia, isCoursePublished, onRefreshCourse }) {
     const [isEditingTime, setIsEditingTime] = React.useState(false);
     const [manualMinutes, setManualMinutes] = React.useState(0);
     const [wasPausedBeforeEdit, setWasPausedBeforeEdit] = React.useState(false);
+    const wasPausedBeforeQuizRef = React.useRef(false);
     const [isQuizModalOpen, setIsQuizModalOpen] = React.useState(false);
     const [isMediaModalOpen, setIsMediaModalOpen] = React.useState(false);
     const [quizSummary, setQuizSummary] = React.useState(null);
+
+    const handleOpenQuiz = () => {
+        wasPausedBeforeQuizRef.current = isTimerPaused;
+        setIsTimerPaused(true);
+        if (onSyncStudyTime && item?.id) {
+            onSyncStudyTime(item.id);
+        }
+        setIsQuizModalOpen(true);
+    };
+
+    const handleCloseQuiz = () => {
+        setIsQuizModalOpen(false);
+        setIsTimerPaused(wasPausedBeforeQuizRef.current);
+    };
 
     const itemMedia = item?.media || [];
     const topMedia = itemMedia.filter(m => (m.position || 'top') === 'top');
@@ -417,47 +432,55 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
                                 })()}
                             </div>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                            {!item.is_completed ? (
-                                <button onClick={() => onComplete(item.id)} className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-green-500/90 to-emerald-600/90 hover:from-green-500 hover:to-emerald-600 text-white py-4 px-5 rounded-2xl font-bold shadow-lg shadow-green-900/20 hover:shadow-green-500/40 transition-all group">
-                                    <CheckCircle size={22} className="group-hover:scale-110 transition-transform shrink-0" />
-                                    <span>اتمام این مرحله و تایید یادگیری</span>
-                                </button>
-                            ) : (
-                                <div className="w-full flex items-center justify-center gap-3 bg-green-500/10 border border-green-500/20 text-green-400 py-4 px-5 rounded-2xl font-bold">
-                                    <CheckCircle size={22} className="shrink-0" />
-                                    <span>این درس را با موفقیت پشت سر گذاشتید</span>
-                                </div>
-                            )}
-
+                        <div>
                             <button
                                 type="button"
-                                onClick={() => setIsQuizModalOpen(true)}
-                                className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-primary/90 to-indigo-600/90 hover:from-primary hover:to-indigo-500 text-white py-4 px-5 rounded-2xl font-bold shadow-lg shadow-primary/20 hover:shadow-primary/40 transition-all group"
+                                onClick={handleOpenQuiz}
+                                className={`w-full flex items-center justify-center gap-3 text-white py-4 px-5 rounded-2xl font-bold shadow-lg transition-all group ${
+                                    item.is_completed || item.quiz_passed
+                                        ? 'bg-gradient-to-r from-emerald-500/90 to-teal-600/90 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-900/20 hover:shadow-emerald-500/35'
+                                        : 'bg-gradient-to-r from-primary/90 to-indigo-600/90 hover:from-primary hover:to-indigo-500 shadow-primary/20 hover:shadow-primary/40'
+                                }`}
                             >
-                                <Sparkles size={20} className="group-hover:rotate-12 transition-transform shrink-0" />
-                                <span>آزمون تستی جلسه</span>
+                                {item.is_completed || item.quiz_passed ? (
+                                    <CheckCircle size={20} className="group-hover:scale-110 transition-transform shrink-0" />
+                                ) : (
+                                    <Sparkles size={20} className="group-hover:rotate-12 transition-transform shrink-0" />
+                                )}
+                                <span>
+                                    {item.is_completed || item.quiz_passed
+                                        ? 'آزمون تستی جلسه (تکمیل‌شده)'
+                                        : 'آزمون تستی جلسه و تایید یادگیری'}
+                                </span>
                                 {quizSummary && quizSummary.best_score !== null && quizSummary.best_score !== undefined ? (
                                     <span className={`text-xs font-extrabold border px-2.5 py-0.5 rounded-full ${
                                         quizSummary.best_score >= 70
-                                            ? 'bg-emerald-500/25 border-emerald-400/40 text-emerald-100'
+                                            ? 'bg-black/20 border-emerald-200/40 text-emerald-50'
                                             : 'bg-amber-500/25 border-amber-400/40 text-amber-100'
                                     }`}>
                                         {Math.round(quizSummary.best_score)}%
                                     </span>
                                 ) : nextItem && !item.quiz_passed ? (
                                     <span className="text-[10px] font-bold bg-black/25 border border-white/20 px-2.5 py-0.5 rounded-full">
-                                        شرط جلسه بعد
+                                        شرط تکمیل و جلسه بعد
                                     </span>
-                                ) : null}
+                                ) : (
+                                    <span className="text-[10px] font-bold bg-black/25 border border-white/20 px-2.5 py-0.5 rounded-full">
+                                        نمره قبولی ۷۰٪+
+                                    </span>
+                                )}
                             </button>
                         </div>
 
                         {isQuizModalOpen && (
                             <QuizModal
                                 item={item}
-                                onClose={() => setIsQuizModalOpen(false)}
+                                onClose={handleCloseQuiz}
                                 onQuizSubmitted={(res) => {
+                                    if (res.passed || res.quiz_passed) {
+                                        wasPausedBeforeQuizRef.current = true;
+                                        setIsTimerPaused(true);
+                                    }
                                     setQuizSummary(prev => ({
                                         ...(prev || {}),
                                         best_score: res.best_score,
@@ -605,7 +628,7 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
     );
 }
 
-function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onCompleteItem, onQuizSubmitted, onLockedItemClick, onRefreshCourse, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, onOpenSourceCourseModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading, batchGenState, onGenerateAll, onCancelGenerateAll }) {
+function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onSyncStudyTime, onQuizSubmitted, onLockedItemClick, onRefreshCourse, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, onOpenSourceCourseModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading, batchGenState, onGenerateAll, onCancelGenerateAll }) {
     if (!selectedCourse) {
         if (coursesLoading) {
             return (
@@ -789,7 +812,7 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                             isSessionMenuOpen={isSessionMenuOpen} setIsSessionMenuOpen={setIsSessionMenuOpen} 
                             sessionMenuRef={sessionMenuRef} onBack={() => setViewingItem(null)} 
                             onCopy={onCopyContent} copied={copied} onRegenerate={(id) => onGenerateItem(id, autoGenerateSessionCovers)} 
-                            onComplete={onCompleteItem} onQuizSubmitted={onQuizSubmitted} prevItem={prevItem} nextItem={nextItem} 
+                            onSyncStudyTime={onSyncStudyTime} onQuizSubmitted={onQuizSubmitted} prevItem={prevItem} nextItem={nextItem} 
                             onNavItem={navItem} loadingItemId={loadingItemId}
                             isTimerPaused={isTimerPaused} setIsTimerPaused={setIsTimerPaused}
                             onManualTimeUpdate={onManualTimeUpdate}

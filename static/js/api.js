@@ -33,7 +33,6 @@ const api = {
     fetchChatHistory: (id) => api.get(`/courses/${id}/chat-history`),
     generateMicro:    (id, generateCover = false) => api.post(`/courses/${id}/generate-micro?generate_cover=${generateCover}`),
     generateItem:     (id, generateCover = false) => api.post(`/items/${id}/generate?generate_cover=${generateCover}`),
-    completeItem:     (id) => api.post(`/items/${id}/complete`),
     syncStudyTime:    (id, seconds) => api.post(`/items/${id}/study-time`, { seconds }),
     deleteCourse:     (id) => api.delete(`/courses/${id}`),
     patchCourse:      (id, body) => api.patch(`/courses/${id}`, body),

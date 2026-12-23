@@ -360,28 +360,6 @@ function App() {
         } finally { setLoadingItemId(null); setLoading(false); }
     };
 
-    const completeItem = async (itemId) => {
-        await syncNow(itemId);
-        try {
-            await api.completeItem(itemId);
-            if (viewingItem?.id === itemId) { 
-                setViewingItem(v => ({ ...v, is_completed: true })); 
-                showToast('تبریک! این درس با موفقیت به پایان رسید.'); 
-            }
-            // Update selectedCourse items locally for immediate feedback
-            setSelectedCourse(prev => {
-                if (!prev) return prev;
-                return { ...prev, items: prev.items.map(i => i.id === itemId ? { ...i, is_completed: true } : i) };
-            });
-            fetchStats();
-            setDailyMicroCourses(prev => {
-                const updated = prev.map(i => i.item_id === itemId ? { ...i, is_completed: true } : i);
-                localStorage.setItem(`daily_courses_${new Date().toISOString().split('T')[0]}`, JSON.stringify(updated));
-                return updated;
-            });
-        } catch (e) { console.error(e); }
-    };
-
     const handleMicroCardClick = async (item) => {
         await syncNow();
         setCurrentView('courses'); setLoading(true);
@@ -842,16 +820,26 @@ function App() {
                             onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)}
                             onSelectCourse={selectCourse} onBack={() => changeSelectedCourse(null)} onEditCourse={openEditCourse}
                             onTogglePublish={togglePublishCourse} onOpenGlobalCourses={openGlobalCourses}
-                            onDeleteCourse={deleteCourse} onGenerateItem={generateItem} onCompleteItem={completeItem}
+                            onDeleteCourse={deleteCourse} onGenerateItem={generateItem} onSyncStudyTime={syncNow}
                             onQuizSubmitted={async (res) => {
+                                await syncNow(res?.item_id || viewingItem?.id);
                                 if (res.passed || res.quiz_passed) {
+                                    setIsPaused(true);
+                                    if (viewingItem?.id === res.item_id) {
+                                        setViewingItem(v => v ? { ...v, is_completed: true, quiz_passed: true, best_quiz_score: res.best_score } : v);
+                                    }
+                                    setDailyMicroCourses(prev => {
+                                        const updated = prev.map(i => i.item_id === res.item_id ? { ...i, is_completed: true } : i);
+                                        localStorage.setItem(`daily_courses_${new Date().toISOString().split('T')[0]}`, JSON.stringify(updated));
+                                        return updated;
+                                    });
                                     showToast(
                                         res.unlocked_next_item_title
-                                            ? `آفرین! نمره ${Math.round(res.score_percent)}% — جلسه «${res.unlocked_next_item_title}» باز شد!`
-                                            : `آزمون ثبت شد! نمره شما: ${Math.round(res.score_percent)}%`
+                                            ? `آفرین! نمره ${Math.round(res.score_percent)}% — درس تکمیل شد و جلسه «${res.unlocked_next_item_title}» باز شد!`
+                                            : `آفرین! نمره ${Math.round(res.score_percent)}% — این درس با موفقیت تکمیل شد!`
                                     );
                                 } else {
-                                    showToast(`نمره شما ${Math.round(res.score_percent)}% شد. برای باز شدن جلسه بعدی حداقل ۷۰٪ لازم است.`, 'error');
+                                    showToast(`نمره شما ${Math.round(res.score_percent)}% شد. برای تکمیل درس و باز شدن جلسه بعدی حداقل ۷۰٪ لازم است.`, 'error');
                                 }
                                 if (selectedCourse?.id) {
                                     try {

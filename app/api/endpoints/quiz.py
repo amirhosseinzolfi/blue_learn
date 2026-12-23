@@ -77,7 +77,7 @@ def generate_item_quiz(
 
     quiz = None
     if not regenerate:
-        quiz = (
+        candidate = (
             db.query(models.SessionQuiz)
             .filter(
                 models.SessionQuiz.user_id == current_user.id,
@@ -86,6 +86,19 @@ def generate_item_quiz(
             .order_by(models.SessionQuiz.id.desc())
             .first()
         )
+        if candidate:
+            # Never allow retaking a quiz that was already submitted; auto-generate fresh questions instead.
+            already_attempted = (
+                db.query(models.QuizAttempt.id)
+                .filter(
+                    models.QuizAttempt.user_id == current_user.id,
+                    models.QuizAttempt.quiz_id == candidate.id,
+                )
+                .first()
+                is not None
+            )
+            if not already_attempted:
+                quiz = candidate
 
     if quiz:
         try:
@@ -96,6 +109,27 @@ def generate_item_quiz(
             quiz = None
 
     if not quiz:
+        # Collect previous question texts for this session so the AI avoids repeating them
+        previous_questions: List[str] = []
+        past_quizzes = (
+            db.query(models.SessionQuiz)
+            .filter(
+                models.SessionQuiz.user_id == current_user.id,
+                models.SessionQuiz.item_id == item.id,
+            )
+            .order_by(models.SessionQuiz.id.desc())
+            .limit(3)
+            .all()
+        )
+        for pq in past_quizzes:
+            try:
+                for q_obj in json.loads(pq.questions_json or "[]"):
+                    q_txt = (q_obj.get("question") or "").strip()
+                    if q_txt and q_txt not in previous_questions:
+                        previous_questions.append(q_txt)
+            except Exception:
+                pass
+
         try:
             learning_objectives = json.loads(item.learning_objectives) if item.learning_objectives else []
         except Exception:
@@ -114,6 +148,7 @@ def generate_item_quiz(
                 learning_objectives=learning_objectives,
                 key_concepts=key_concepts,
                 num_questions=num_questions,
+                previous_questions=previous_questions,
                 api_key=ai_cfg["api_key"],
                 content_model=ai_cfg["content_model"],
             )
@@ -178,6 +213,21 @@ def submit_item_quiz(
     )
     if not quiz:
         raise HTTPException(status_code=404, detail="آزمون مورد نظر یافت نشد.")
+
+    duplicate_attempt = (
+        db.query(models.QuizAttempt.id)
+        .filter(
+            models.QuizAttempt.user_id == current_user.id,
+            models.QuizAttempt.quiz_id == quiz.id,
+        )
+        .first()
+        is not None
+    )
+    if duplicate_attempt:
+        raise HTTPException(
+            status_code=400,
+            detail="این آزمون قبلاً ثبت شده است و امکان تکرار روی همان سوالات وجود ندارد. لطفاً ۵ سوال جدید دریافت کنید.",
+        )
 
     try:
         questions = json.loads(quiz.questions_json)
@@ -280,6 +330,12 @@ def submit_item_quiz(
         is_profiled=False,
     )
     db.add(event)
+
+    # Mark session as completed automatically upon passing the quiz (>= 70%)
+    if score_percent >= QUIZ_PASS_SCORE and not item.is_completed:
+        item.is_completed = True
+        item.completed_at = datetime.datetime.now().isoformat()
+
     db.commit()
     db.refresh(attempt)
 
@@ -292,6 +348,10 @@ def submit_item_quiz(
     summary = _get_item_quiz_summary(db, current_user.id, item.id)
     passed_now = score_percent >= QUIZ_PASS_SCORE
     passed_ever = (summary["best_score"] is not None and summary["best_score"] >= QUIZ_PASS_SCORE)
+    if passed_ever and not item.is_completed:
+        item.is_completed = True
+        item.completed_at = datetime.datetime.now().isoformat()
+        db.commit()
 
     # Identify next session if this quiz pass unlocked it
     unlocked_next_item_id = None
@@ -314,6 +374,7 @@ def submit_item_quiz(
         "score_percent": score_percent,
         "passed": passed_now,
         "quiz_passed": passed_ever,
+        "is_completed": bool(item.is_completed),
         "pass_threshold": QUIZ_PASS_SCORE,
         "unlocked_next_item_id": unlocked_next_item_id,
         "unlocked_next_item_title": unlocked_next_item_title,

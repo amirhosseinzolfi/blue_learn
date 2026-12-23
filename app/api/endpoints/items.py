@@ -23,12 +23,17 @@ def complete_item(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-    """Marks a syllabus lesson as completed and schedules cognitive profiling updates."""
+    """Marks a syllabus lesson as completed (requires passing the session quiz >= 70%)."""
     item = db.query(models.OutlineItem).filter(models.OutlineItem.id == item_id).first()
     if not item or not item.course or item.course.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Item not found")
 
-    ensure_item_unlocked(db, current_user.id, item)
+    gate_info = ensure_item_unlocked(db, current_user.id, item)
+    if not gate_info.get("quiz_passed"):
+        raise HTTPException(
+            status_code=403,
+            detail="برای تکمیل این جلسه، ابتدا باید در آزمون تستی جلسه حداقل نمره ۷۰٪ کسب کنید."
+        )
 
     item.is_completed = True
     item.completed_at = datetime.now().isoformat()
