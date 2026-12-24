@@ -603,14 +603,6 @@ function CoachInputBox({
         if (highlightIdx >= filteredActions.length) setHighlightIdx(0);
     }, [filteredActions.length]);
 
-    // Auto-resize textarea smoothly (expands up to 2x previous max height)
-    React.useEffect(() => {
-        const el = textareaRef.current;
-        if (!el) return;
-        el.style.height = 'auto';
-        const maxH = isLarge ? 320 : 224;
-        el.style.height = Math.min(el.scrollHeight, maxH) + 'px';
-    }, [input, isLarge]);
 
     const handleTextChange = (e) => {
         const val = e.target.value;
@@ -843,19 +835,29 @@ function CoachInputBox({
                     </div>
                 ) : (
                     <>
-                        {/* Full-width Expanding Textarea */}
-                        <textarea
-                            ref={textareaRef}
-                            rows={1}
-                            value={input}
-                            onChange={handleTextChange}
-                            onKeyDown={handleKeyDown}
-                            placeholder={activePlaceholder}
-                            disabled={isLoading}
-                            className={`w-full bg-transparent text-white placeholder:text-slate-500 focus:outline-none resize-none overflow-y-auto py-0.5 ${
-                                isLarge ? 'text-[15px] leading-normal min-h-[28px]' : 'text-[13px] leading-snug min-h-[24px]'
-                            }`}
-                        />
+                        {/* Full-width Auto-Expanding Textarea (grows to fit full placeholder or multi-line input) */}
+                        <div className={`grid w-full overflow-y-auto ${isLarge ? 'max-h-[320px]' : 'max-h-[224px]'}`}>
+                            <div
+                                aria-hidden="true"
+                                className={`col-start-1 row-start-1 invisible whitespace-pre-wrap break-words pointer-events-none py-0.5 ${
+                                    isLarge ? 'text-[15px] leading-normal min-h-[28px]' : 'text-[13px] leading-snug min-h-[24px]'
+                                }`}
+                            >
+                                {(input || activePlaceholder) + '\u200b'}
+                            </div>
+                            <textarea
+                                ref={textareaRef}
+                                rows={1}
+                                value={input}
+                                onChange={handleTextChange}
+                                onKeyDown={handleKeyDown}
+                                placeholder={activePlaceholder}
+                                disabled={isLoading}
+                                className={`col-start-1 row-start-1 w-full h-full bg-transparent text-white placeholder:text-slate-500 focus:outline-none resize-none overflow-hidden py-0.5 ${
+                                    isLarge ? 'text-[15px] leading-normal min-h-[28px]' : 'text-[13px] leading-snug min-h-[24px]'
+                                }`}
+                            />
+                        </div>
 
                         {/* Minimal Bottom Action Bar (RTL: + & @ on right, Mic & ← send on left) */}
                         <div className="flex items-center justify-between pt-1">
