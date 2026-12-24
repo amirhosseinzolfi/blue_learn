@@ -50,6 +50,7 @@ function App() {
     const [token, setToken] = useState(() => localStorage.getItem('token') || null);
     const [currentUser, setCurrentUser] = useState(() => localStorage.getItem('username') || null);
     const [userRole, setUserRole] = useState(() => localStorage.getItem('userRole') || 'user');
+    const [coursesVersion, setCoursesVersion] = useState(0);
     const [courses, setCourses] = useState([]);
     const [coursesLoading, setCoursesLoading] = useState(true);
     const [selectedCourse, setSelectedCourse] = useState(null);
@@ -166,17 +167,24 @@ function App() {
     };
 
     const loadInitialData = () => {
-        fetchCourses(); fetchStats(); fetchInsights();
         api.fetchSettings().then(applySettingsPayload).catch(console.error);
         api.fetchMe().then(me => {
             if (me?.role) {
                 setUserRole(me.role);
                 localStorage.setItem('userRole', me.role);
+                if (me.role !== 'admin') {
+                    fetchCourses(); fetchStats(); fetchInsights();
+                    const todayKey = new Date().toISOString().split('T')[0];
+                    const stored = localStorage.getItem(`daily_courses_${todayKey}`);
+                    stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
+                }
             }
-        }).catch(console.error);
-        const todayKey = new Date().toISOString().split('T')[0];
-        const stored = localStorage.getItem(`daily_courses_${todayKey}`);
-        stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
+        }).catch(() => {
+            fetchCourses(); fetchStats(); fetchInsights();
+            const todayKey = new Date().toISOString().split('T')[0];
+            const stored = localStorage.getItem(`daily_courses_${todayKey}`);
+            stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
+        });
     };
 
     // ── Refs ───────────────────────────────────────────────────────────────
@@ -576,8 +584,9 @@ function App() {
     const handleSourceCourseCreated = async (createdCourse, shouldGenerateAll) => {
         setIsSourceCourseModalOpen(false);
         await fetchCourses();
+        setCoursesVersion(v => v + 1);
         showToast('دوره جدید از محتوای شخصی شما با موفقیت ساخته شد!');
-        if (createdCourse?.id) {
+        if (createdCourse?.id && userRole !== 'admin') {
             setCurrentView('courses');
             await selectCourse(createdCourse.id);
             if (shouldGenerateAll) {
@@ -619,9 +628,10 @@ function App() {
             const res = await api.post('/courses/', payload);
             if (courseCreateForm.cover_image && res?.id) await api.uploadCover(res.id, courseCreateForm.cover_image);
             await fetchCourses();
+            setCoursesVersion(v => v + 1);
             setIsCourseCreateModalOpen(false);
             showToast('دوره جدید با موفقیت ایجاد شد.');
-            if (res?.id) await selectCourse(res.id);
+            if (res?.id && userRole !== 'admin') await selectCourse(res.id);
         } catch (e) { console.error(e); showToast('خطا در ایجاد دوره جدید.', 'error'); } finally { setLoading(false); }
     };
 
@@ -677,8 +687,9 @@ function App() {
                 generate_cover: generateCover 
             };
             const res = await api.post('/courses/', courseData);
+            setCoursesVersion(v => v + 1);
             setIsChatModalOpen(false); setPendingCourseData(null);
-            if (res?.id) await selectCourse(res.id);
+            if (res?.id && userRole !== 'admin') await selectCourse(res.id);
         } catch (e) { console.error(e); } finally { setLoading(false); }
     };
 
@@ -794,6 +805,84 @@ function App() {
         return <AuthView onAuthSuccess={(t, u, r) => { setToken(t); setCurrentUser(u); setUserRole(r || 'user'); }} />;
     }
 
+    const handleSaveSettings = async (e) => {
+        e.preventDefault();
+        setSettingsSaving(true);
+        try {
+            const res = await api.saveSettings(settings);
+            if (res && res.settings) {
+                applySettingsPayload(res.settings);
+            }
+            setSettingsSaved(true);
+            showToast('تنظیمات با موفقیت ذخیره شد.');
+            setTimeout(() => setSettingsSaved(false), 3000);
+        } catch (err) {
+            console.error(err);
+            showToast('خطا در ذخیره تنظیمات. لطفاً دوباره تلاش کنید.', 'error');
+        } finally {
+            setSettingsSaving(false);
+        }
+    };
+
+    // Dedicated standalone Admin Portal — completely separated from learner views
+    if (userRole === 'admin') {
+        return (
+            <>
+                {toast && (
+                    <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[120] animate-in fade-in slide-in-from-top-4 duration-300">
+                        <div className={`bg-dark-lightest/95 backdrop-blur-xl border px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 ${
+                            toast.type === 'error' ? 'border-amber-500/40' : 'border-green-500/30'
+                        }`}>
+                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                                toast.type === 'error' ? 'bg-amber-500/20 text-amber-400' : 'bg-green-500/20 text-green-400'
+                            }`}>
+                                {toast.type === 'error' ? <window.Icons.Lock size={18} /> : <window.Icons.CheckCircle size={18} />}
+                            </div>
+                            <p className="text-white font-bold text-xs">{toast.message}</p>
+                        </div>
+                    </div>
+                )}
+
+                <AdminView
+                    showToast={showToast}
+                    onLogout={handleLogout}
+                    onOpenChatModal={openChatModal}
+                    onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)}
+                    onOpenCourseCreateModal={openCourseCreateModal}
+                    coursesVersion={coursesVersion}
+                    settings={settings}
+                    setSettings={setSettings}
+                    onSaveSettings={handleSaveSettings}
+                    settingsSaving={settingsSaving}
+                />
+
+                {isChatModalOpen && (
+                    <ChatModal messages={chatMessages} input={chatInput} setInput={setChatInput} isLoading={isChatLoading}
+                        onSend={sendChatMessage} onClose={() => setIsChatModalOpen(false)}
+                        pendingCourseData={pendingCourseData} onAcceptCourse={acceptCourse}
+                        autoGenerateSessionCovers={autoGenerateSessionCovers}
+                        level={chatLevel} setLevel={setChatLevel}
+                        durationSessions={chatDurationSessions} setDurationSessions={setChatDurationSessions}
+                        learningStyle={chatLearningStyle} setLearningStyle={setChatLearningStyle}
+                        attachedFiles={chatAttachedFiles} setAttachedFiles={setChatAttachedFiles} />
+                )}
+                {isCourseCreateModalOpen && (
+                    <CourseCreateModal form={courseCreateForm} setForm={setCourseCreateForm}
+                        outlineChapters={courseCreateOutlineForm} setOutlineChapters={setCourseCreateOutlineForm}
+                        onSave={saveCourseCreate} onClose={() => setIsCourseCreateModalOpen(false)}
+                        loading={loading} coverInputRef={createCoverImageInputRef} />
+                )}
+                {isSourceCourseModalOpen && (
+                    <SourceCourseModal
+                        onClose={() => setIsSourceCourseModalOpen(false)}
+                        onCourseCreated={handleSourceCourseCreated}
+                        autoGenerateSessionCovers={autoGenerateSessionCovers}
+                    />
+                )}
+            </>
+        );
+    }
+
     return (
         <div className="min-h-screen bg-dark text-slate-200 relative overflow-clip flex flex-col md:flex-row">
             {/* Toast */}
@@ -818,7 +907,7 @@ function App() {
                 <div className="absolute bottom-[-10%] left-[-10%] w-[30rem] h-[30rem] bg-indigo-500/10 blur-[120px] rounded-full" />
             </div>
 
-            <Sidebar currentView={currentView} userRole={userRole} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
+            <Sidebar currentView={currentView} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
 
             <main ref={mainScrollRef} className="flex-1 h-screen overflow-y-auto p-4 md:p-8 relative">
                 <div className="max-w-6xl mx-auto pb-12">
@@ -936,14 +1025,6 @@ function App() {
                     {currentView === 'ranking' && (
                         <RankingView showToast={showToast} />
                     )}
-                    {currentView === 'admin' && userRole === 'admin' && (
-                        <AdminView
-                            showToast={showToast}
-                            onOpenChatModal={openChatModal}
-                            onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)}
-                            onOpenCourseCreateModal={openCourseCreateModal}
-                        />
-                    )}
                     {currentView === 'settings' && (
                         <SettingsView
                             settings={settings}
@@ -951,24 +1032,7 @@ function App() {
                             settingsMeta={settingsMeta}
                             saved={settingsSaved}
                             saving={settingsSaving}
-                            onSave={async (e) => {
-                                e.preventDefault();
-                                setSettingsSaving(true);
-                                try {
-                                    const res = await api.saveSettings(settings);
-                                    if (res && res.settings) {
-                                        applySettingsPayload(res.settings);
-                                    }
-                                    setSettingsSaved(true);
-                                    showToast('تنظیمات با موفقیت ذخیره شد.');
-                                    setTimeout(() => setSettingsSaved(false), 3000);
-                                } catch (err) {
-                                    console.error(err);
-                                    showToast('خطا در ذخیره تنظیمات. لطفاً دوباره تلاش کنید.', 'error');
-                                } finally {
-                                    setSettingsSaving(false);
-                                }
-                            }}
+                            onSave={handleSaveSettings}
                             currentUser={currentUser}
                             onLogout={handleLogout}
                         />

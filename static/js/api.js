@@ -38,6 +38,7 @@ const api = {
     fetchAdminUserDetail:   (userId) => api.get(`/admin/users/${userId}/detail`),
     fetchAdminLeaderboard:  () => api.get('/admin/leaderboard'),
     fetchAdminCourses:      () => api.get('/admin/courses'),
+    importGlobalCourseForAdmin: (courseId) => api.post(`/admin/courses/import-global/${courseId}`),
     assignAdminCourse:      (payload) => api.post('/admin/courses/assign', payload),
 
     fetchCourses:  () => api.get('/courses/'),

@@ -442,16 +442,23 @@ def run_migrations():
             except Exception:
                 pass
 
-            # Seed default admin account if not exists
-            admin_res = conn.execute(text("SELECT id FROM users WHERE username = 'admin'")).fetchone()
-            if not admin_res:
-                admin_hashed = hash_password("admin")
-                conn.execute(
-                    text("INSERT INTO users (username, password_hash, role, organization_name) VALUES ('admin', :pwd, 'admin', 'سازمان بلو لرن')"),
-                    {"pwd": admin_hashed}
-                )
-                conn.commit()
-                logger.log_success("Created default admin user 'admin' (pass: admin)")
+            # Seed default admin accounts if not exist
+            seeded_admins = [
+                ("admin", "admin", "سازمان بلو لرن"),
+                ("karansa", "karansaAI", "کرانسا"),
+            ]
+            for a_user, a_pass, a_org in seeded_admins:
+                admin_res = conn.execute(
+                    text("SELECT id FROM users WHERE username = :u"),
+                    {"u": a_user}
+                ).fetchone()
+                if not admin_res:
+                    conn.execute(
+                        text("INSERT INTO users (username, password_hash, role, organization_name) VALUES (:u, :pwd, 'admin', :org)"),
+                        {"u": a_user, "pwd": hash_password(a_pass), "org": a_org}
+                    )
+                    conn.commit()
+                    logger.log_success(f"Created default admin user '{a_user}' ({a_org})")
 
             # Seed default user amir and assign existing orphaned records to him
             res = conn.execute(text("SELECT id FROM users WHERE username = 'amir'")).fetchone()

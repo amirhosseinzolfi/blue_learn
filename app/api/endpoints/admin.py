@@ -548,10 +548,46 @@ def list_admin_courses(
             "total_estimated_hours": c.total_estimated_hours or c.hours,
             "color": c.color or "purple",
             "cover_image": c.cover_image,
+            "source_course_id": c.source_course_id,
             "assigned_user_ids": assigned_uids,
             "assigned_count": len(assigned_uids),
         })
     return result
+
+
+@router.post("/courses/import-global/{course_id}")
+def import_global_course_for_admin(
+    course_id: int,
+    db: Session = Depends(database.get_db),
+    current_admin: models.User = Depends(get_current_admin),
+):
+    """Imports a globally-published course into the admin's own special courses library
+    so it can be assigned to any or all managed users."""
+    source = db.query(models.Course).filter(
+        models.Course.id == course_id,
+        models.Course.is_published == True,
+    ).first()
+    if not source:
+        raise HTTPException(status_code=404, detail="دوره عمومی مورد نظر یافت نشد")
+
+    # Already owned by this admin
+    if source.user_id == current_admin.id:
+        return {"id": source.id, "title": source.title, "already_imported": True}
+
+    # Check if already imported into this admin's library
+    existing = db.query(models.Course).filter(
+        models.Course.user_id == current_admin.id,
+        models.Course.source_course_id == source.id,
+    ).first()
+    if existing:
+        return {"id": existing.id, "title": existing.title, "already_imported": True}
+
+    cloned = _clone_course_for_user(db, source, current_admin.id, current_admin.id)
+    cloned.assigned_by_admin_id = None  # Owned by admin as a template, not an assignment to self
+    db.commit()
+    db.refresh(cloned)
+    logger.log_success(f"Admin {current_admin.username} imported global course {source.id} as course {cloned.id}")
+    return {"id": cloned.id, "title": cloned.title, "already_imported": False}
 
 
 @router.post("/courses/assign")
@@ -560,10 +596,10 @@ def assign_course_to_users(
     db: Session = Depends(database.get_db),
     current_admin: models.User = Depends(get_current_admin),
 ):
-    """Assigns one of the admin's courses to selected managed users (or all managed users)."""
+    """Assigns one of the admin's courses (or a globally-published course) to selected managed users."""
     source = db.query(models.Course).filter(
         models.Course.id == req.course_id,
-        models.Course.user_id == current_admin.id,
+        (models.Course.user_id == current_admin.id) | (models.Course.is_published == True),
     ).first()
     if not source:
         raise HTTPException(status_code=404, detail="دوره مورد نظر یافت نشد")

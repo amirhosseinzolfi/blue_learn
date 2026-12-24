@@ -34,11 +34,12 @@ function StarRating({ value = 0, count = null, onChange = null, size = 16, readO
 }
 
 // ── Global Course Card (catalog entry) ──────────────────────────────────────
-function GlobalCourseCard({ course, onOpen, onEnroll, enrollingId }) {
+function GlobalCourseCard({ course, onOpen, onEnroll, enrollingId, adminMode = false, isImported = false }) {
     const c = getCourseColor(course.color);
     const isEnrolling = enrollingId === course.id;
     const displayHours = course.total_estimated_hours || course.hours;
     const description = course.course_description || course.description;
+    const isAdded = adminMode ? isImported : course.is_enrolled;
 
     return (
         <div
@@ -61,10 +62,10 @@ function GlobalCourseCard({ course, onOpen, onEnroll, enrollingId }) {
                 </div>
             )}
 
-            {/* Enrolled badge */}
-            {course.is_enrolled && (
+            {/* Enrolled / Imported badge */}
+            {isAdded && (
                 <div className="absolute top-4 left-4 z-10 flex items-center gap-1.5 bg-green-500/20 border border-green-500/30 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-bold text-green-400">
-                    <CheckCircle size={11} /> ثبت‌نام شده
+                    <CheckCircle size={11} /> {adminMode ? 'افزوده شده' : 'ثبت‌نام شده'}
                 </div>
             )}
 
@@ -117,12 +118,12 @@ function GlobalCourseCard({ course, onOpen, onEnroll, enrollingId }) {
                 </div>
 
                 {/* Action */}
-                {course.is_enrolled ? (
+                {isAdded ? (
                     <button
                         onClick={(e) => { e.stopPropagation(); onOpen(course); }}
                         className="w-full bg-green-500/10 border border-green-500/25 text-green-400 py-3 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-green-500/15 active:scale-[0.98] transition-all"
                     >
-                        <CheckCircle size={18} /> مشاهده دوره
+                        <CheckCircle size={18} /> {adminMode ? 'مشاهده و مدیریت' : 'مشاهده دوره'}
                     </button>
                 ) : (
                     <button
@@ -131,9 +132,9 @@ function GlobalCourseCard({ course, onOpen, onEnroll, enrollingId }) {
                         className={`w-full bg-gradient-to-r ${c.classes.from} ${c.classes.to} text-white py-3 rounded-2xl font-bold flex items-center justify-center gap-2 ${c.classes.shadowHover} hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-70 disabled:cursor-wait`}
                     >
                         {isEnrolling ? (
-                            <><Loader2 size={18} className="animate-spin" /> در حال ثبت‌نام...</>
+                            <><Loader2 size={18} className="animate-spin" /> {adminMode ? 'در حال افزودن...' : 'در حال ثبت‌نام...'}</>
                         ) : (
-                            <><Zap size={18} className="fill-current" /> ثبت‌نام سریع</>
+                            <><Zap size={18} className="fill-current" /> {adminMode ? 'افزودن به دوره‌های سازمان' : 'ثبت‌نام سریع'}</>
                         )}
                     </button>
                 )}
@@ -280,7 +281,16 @@ function GlobalOutline({ items, sColor }) {
 }
 
 // ── Global Courses Catalog View ─────────────────────────────────────────────
-function GlobalCoursesView({ onBack, onEnrolled, onOpenCourse, showToast }) {
+function GlobalCoursesView({
+    onBack,
+    onEnrolled,
+    onOpenCourse,
+    showToast,
+    adminMode = false,
+    onSelectForAdmin = null,
+    importedSourceIds = null,
+    backLabel = null,
+}) {
     const [courses, setCourses] = useState([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
@@ -313,6 +323,15 @@ function GlobalCoursesView({ onBack, onEnrolled, onOpenCourse, showToast }) {
     };
 
     const handleEnroll = async (course) => {
+        if (adminMode && onSelectForAdmin) {
+            setEnrollingId(course.id);
+            try {
+                await onSelectForAdmin(course);
+            } finally {
+                setEnrollingId(null);
+            }
+            return;
+        }
         setEnrollingId(course.id);
         try {
             const updated = await api.enrollGlobalCourse(course.id);
@@ -362,9 +381,11 @@ function GlobalCoursesView({ onBack, onEnrolled, onOpenCourse, showToast }) {
                 onBack={() => setDetailCourse(null)}
                 onEnroll={handleEnroll}
                 onRate={handleRate}
-                onOpenCourse={onOpenCourse}
+                onOpenCourse={adminMode ? () => onBack() : onOpenCourse}
                 enrollingId={enrollingId}
                 showToast={showToast}
+                adminMode={adminMode}
+                isImported={Boolean(importedSourceIds && importedSourceIds.has(detailCourse.id))}
             />
         );
     }
@@ -388,7 +409,7 @@ function GlobalCoursesView({ onBack, onEnrolled, onOpenCourse, showToast }) {
                             </div>
                         </div>
                         <button onClick={onBack} className="flex items-center gap-2 text-slate-400 hover:text-white text-sm font-bold bg-dark-lightest/50 px-4 py-2.5 rounded-xl border border-purple-900/20 hover:bg-dark-lightest transition-all group/back">
-                            <ChevronRight size={18} className="group-hover/back:translate-x-1 transition-transform" /> دوره‌های من
+                            <ChevronRight size={18} className="group-hover/back:translate-x-1 transition-transform" /> {backLabel || (adminMode ? 'بازگشت به دوره‌های اختصاصی' : 'دوره‌های من')}
                         </button>
                     </div>
 
@@ -468,7 +489,15 @@ function GlobalCoursesView({ onBack, onEnrolled, onOpenCourse, showToast }) {
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {courses.map(course => (
-                        <GlobalCourseCard key={course.id} course={course} onOpen={handleOpen} onEnroll={handleEnroll} enrollingId={enrollingId} />
+                        <GlobalCourseCard
+                            key={course.id}
+                            course={course}
+                            onOpen={handleOpen}
+                            onEnroll={handleEnroll}
+                            enrollingId={enrollingId}
+                            adminMode={adminMode}
+                            isImported={Boolean(importedSourceIds && importedSourceIds.has(course.id))}
+                        />
                     ))}
                 </div>
             )}
@@ -477,9 +506,10 @@ function GlobalCoursesView({ onBack, onEnrolled, onOpenCourse, showToast }) {
 }
 
 // ── Global Course Detail Page ───────────────────────────────────────────────
-function GlobalCourseDetail({ course, loading, onBack, onEnroll, onRate, onOpenCourse, enrollingId }) {
+function GlobalCourseDetail({ course, loading, onBack, onEnroll, onRate, onOpenCourse, enrollingId, adminMode = false, isImported = false }) {
     const c = getCourseColor(course.color);
     const isEnrolling = enrollingId === course.id;
+    const isAdded = adminMode ? isImported : course.is_enrolled;
     const displayHours = course.total_estimated_hours || course.hours;
     const description = course.course_description || course.description;
     const learningOutcomes = course.learning_outcomes || [];
@@ -507,9 +537,9 @@ function GlobalCourseDetail({ course, loading, onBack, onEnroll, onRate, onOpenC
                         <button onClick={onBack} className="flex items-center gap-2 text-slate-400 hover:text-white text-sm font-bold bg-dark-lightest/50 px-4 py-2 rounded-xl border border-purple-900/20 hover:bg-dark-lightest transition-all group/back">
                             <ChevronRight size={18} className="group-hover/back:translate-x-1 transition-transform" /> بازگشت به دوره‌های عمومی
                         </button>
-                        {course.is_enrolled && (
+                        {isAdded && (
                             <div className="flex items-center gap-1.5 bg-green-500/20 border border-green-500/30 px-3 py-1.5 rounded-xl text-xs font-bold text-green-400">
-                                <CheckCircle size={14} /> شما در این دوره ثبت‌نام کرده‌اید
+                                <CheckCircle size={14} /> {adminMode ? 'این دوره به دوره‌های سازمان افزوده شده است' : 'شما در این دوره ثبت‌نام کرده‌اید'}
                             </div>
                         )}
                     </div>
@@ -624,12 +654,12 @@ function GlobalCourseDetail({ course, loading, onBack, onEnroll, onRate, onOpenC
 
                     {/* Action button */}
                     <div className="mt-2 pt-6 border-t border-purple-900/20">
-                        {course.is_enrolled ? (
+                        {isAdded ? (
                             <button
                                 onClick={() => onOpenCourse(course)}
                                 className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:brightness-110 text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-3 shadow-lg shadow-green-900/20 hover:shadow-green-500/40 transition-all active:scale-[0.98]"
                             >
-                                <BookOpen size={20} /> ادامه یادگیری در دوره‌های من
+                                <BookOpen size={20} /> {adminMode ? 'بازگشت به دوره‌های اختصاصی و تخصیص' : 'ادامه یادگیری در دوره‌های من'}
                             </button>
                         ) : (
                             <button
@@ -638,9 +668,9 @@ function GlobalCourseDetail({ course, loading, onBack, onEnroll, onRate, onOpenC
                                 className={`w-full bg-gradient-to-r ${c.classes.from} ${c.classes.to} text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-3 ${c.classes.shadowHover} hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-70 disabled:cursor-wait`}
                             >
                                 {isEnrolling ? (
-                                    <><Loader2 size={20} className="animate-spin" /> در حال ثبت‌نام...</>
+                                    <><Loader2 size={20} className="animate-spin" /> {adminMode ? 'در حال افزودن...' : 'در حال ثبت‌نام...'}</>
                                 ) : (
-                                    <><Zap size={20} className="fill-current" /> ثبت‌نام در این دوره</>
+                                    <><Zap size={20} className="fill-current" /> {adminMode ? 'افزودن به دوره‌های سازمان' : 'ثبت‌نام در این دوره'}</>
                                 )}
                             </button>
                         )}
