@@ -10,6 +10,7 @@ from app.schemas import QuizSubmitRequest
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
 from app.services.settings_service import resolve_user_ai_config
+from app.services.quiz_gate_service import ensure_item_unlocked, QUIZ_PASS_SCORE
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -64,6 +65,8 @@ def generate_item_quiz(
     if not item or not item.course or item.course.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="جلسه مورد نظر یافت نشد.")
 
+    ensure_item_unlocked(db, current_user.id, item)
+
     if not item.content or not item.content.strip():
         raise HTTPException(
             status_code=400,
@@ -74,7 +77,7 @@ def generate_item_quiz(
 
     quiz = None
     if not regenerate:
-        quiz = (
+        candidate = (
             db.query(models.SessionQuiz)
             .filter(
                 models.SessionQuiz.user_id == current_user.id,
@@ -83,6 +86,19 @@ def generate_item_quiz(
             .order_by(models.SessionQuiz.id.desc())
             .first()
         )
+        if candidate:
+            # Never allow retaking a quiz that was already submitted; auto-generate fresh questions instead.
+            already_attempted = (
+                db.query(models.QuizAttempt.id)
+                .filter(
+                    models.QuizAttempt.user_id == current_user.id,
+                    models.QuizAttempt.quiz_id == candidate.id,
+                )
+                .first()
+                is not None
+            )
+            if not already_attempted:
+                quiz = candidate
 
     if quiz:
         try:
@@ -93,6 +109,27 @@ def generate_item_quiz(
             quiz = None
 
     if not quiz:
+        # Collect previous question texts for this session so the AI avoids repeating them
+        previous_questions: List[str] = []
+        past_quizzes = (
+            db.query(models.SessionQuiz)
+            .filter(
+                models.SessionQuiz.user_id == current_user.id,
+                models.SessionQuiz.item_id == item.id,
+            )
+            .order_by(models.SessionQuiz.id.desc())
+            .limit(3)
+            .all()
+        )
+        for pq in past_quizzes:
+            try:
+                for q_obj in json.loads(pq.questions_json or "[]"):
+                    q_txt = (q_obj.get("question") or "").strip()
+                    if q_txt and q_txt not in previous_questions:
+                        previous_questions.append(q_txt)
+            except Exception:
+                pass
+
         try:
             learning_objectives = json.loads(item.learning_objectives) if item.learning_objectives else []
         except Exception:
@@ -111,6 +148,7 @@ def generate_item_quiz(
                 learning_objectives=learning_objectives,
                 key_concepts=key_concepts,
                 num_questions=num_questions,
+                previous_questions=previous_questions,
                 api_key=ai_cfg["api_key"],
                 content_model=ai_cfg["content_model"],
             )
@@ -162,6 +200,8 @@ def submit_item_quiz(
     if not item or not item.course or item.course.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="جلسه مورد نظر یافت نشد.")
 
+    ensure_item_unlocked(db, current_user.id, item)
+
     quiz = (
         db.query(models.SessionQuiz)
         .filter(
@@ -173,6 +213,21 @@ def submit_item_quiz(
     )
     if not quiz:
         raise HTTPException(status_code=404, detail="آزمون مورد نظر یافت نشد.")
+
+    duplicate_attempt = (
+        db.query(models.QuizAttempt.id)
+        .filter(
+            models.QuizAttempt.user_id == current_user.id,
+            models.QuizAttempt.quiz_id == quiz.id,
+        )
+        .first()
+        is not None
+    )
+    if duplicate_attempt:
+        raise HTTPException(
+            status_code=400,
+            detail="این آزمون قبلاً ثبت شده است و امکان تکرار روی همان سوالات وجود ندارد. لطفاً ۵ سوال جدید دریافت کنید.",
+        )
 
     try:
         questions = json.loads(quiz.questions_json)
@@ -275,6 +330,12 @@ def submit_item_quiz(
         is_profiled=False,
     )
     db.add(event)
+
+    # Mark session as completed automatically upon passing the quiz (>= 70%)
+    if score_percent >= QUIZ_PASS_SCORE and not item.is_completed:
+        item.is_completed = True
+        item.completed_at = datetime.datetime.now().isoformat()
+
     db.commit()
     db.refresh(attempt)
 
@@ -285,6 +346,23 @@ def submit_item_quiz(
     )
 
     summary = _get_item_quiz_summary(db, current_user.id, item.id)
+    passed_now = score_percent >= QUIZ_PASS_SCORE
+    passed_ever = (summary["best_score"] is not None and summary["best_score"] >= QUIZ_PASS_SCORE)
+    if passed_ever and not item.is_completed:
+        item.is_completed = True
+        item.completed_at = datetime.datetime.now().isoformat()
+        db.commit()
+
+    # Identify next session if this quiz pass unlocked it
+    unlocked_next_item_id = None
+    unlocked_next_item_title = None
+    if passed_ever and item.course:
+        ordered_course_items = sorted(item.course.items, key=lambda x: (x.order if x.order is not None else 0, x.id))
+        for idx, it in enumerate(ordered_course_items):
+            if it.id == item.id and idx + 1 < len(ordered_course_items):
+                unlocked_next_item_id = ordered_course_items[idx + 1].id
+                unlocked_next_item_title = ordered_course_items[idx + 1].title
+                break
 
     return {
         "attempt_id": attempt.id,
@@ -294,7 +372,12 @@ def submit_item_quiz(
         "correct_count": correct_count,
         "total_questions": total_questions,
         "score_percent": score_percent,
-        "passed": score_percent >= 70.0,
+        "passed": passed_now,
+        "quiz_passed": passed_ever,
+        "is_completed": bool(item.is_completed),
+        "pass_threshold": QUIZ_PASS_SCORE,
+        "unlocked_next_item_id": unlocked_next_item_id,
+        "unlocked_next_item_title": unlocked_next_item_title,
         "strong_concepts": strong_concepts,
         "weak_concepts": weak_concepts,
         "results": detailed_results,

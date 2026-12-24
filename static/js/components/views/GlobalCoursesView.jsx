@@ -1,7 +1,7 @@
 const { useState, useEffect, useRef } = React;
 const {
     Globe, Search, Users, BarChart, BookOpen, Clock, Sparkles, ChevronRight,
-    ChevronLeft, CheckCircle, Loader2, X, Zap, Star, Target, Play
+    ChevronLeft, CheckCircle, Loader2, X, Zap, Star, Target, Play, Video, Image: ImageIcon
 } = window.Icons;
 
 // ── Star Rating (interactive + read-only) ───────────────────────────────────
@@ -142,8 +142,10 @@ function GlobalCourseCard({ course, onOpen, onEnroll, enrollingId }) {
     );
 }
 
-// ── Global Outline Roadmap (read-only session cards) ────────────────────────
+// ── Global Outline Roadmap (read-only session cards + public media preview) ──
 function GlobalOutline({ items, sColor }) {
+    const [previewItem, setPreviewItem] = useState(null);
+
     if (!items || items.length === 0) {
         return (
             <p className="text-sm text-slate-500 text-center py-8">سرفصلی برای این دوره ثبت نشده است.</p>
@@ -176,39 +178,103 @@ function GlobalOutline({ items, sColor }) {
                     </div>
                     {/* Session cards */}
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                        {chItems.map((item, sIdx) => (
-                            <div
-                                key={item.id}
-                                className={`group relative p-6 rounded-[1.75rem] border transition-all duration-500 overflow-hidden flex flex-col min-h-[160px] bg-dark-lightest/15 border-white/5 hover:bg-dark-lightest/30 ${sColor.classes.hoverBorder} hover:shadow-xl`}
-                            >
-                                <div className="relative z-10 flex flex-col h-full">
-                                    <div className="flex flex-col gap-1 mb-3">
-                                        <span className={`text-[9px] font-black uppercase tracking-[0.2em] opacity-60 ${sColor.classes.text}`}>
-                                            {item.chapter || 'بخش اصلی'}
-                                        </span>
-                                        <div className={`h-0.5 w-6 rounded-full bg-gradient-to-r ${sColor.classes.from} to-transparent opacity-50`} />
-                                    </div>
-                                    <h4 className={`text-sm font-bold leading-[1.6] mb-2 flex-1 text-slate-100 group-hover:text-white transition-all duration-300 ${isEnglish(item.title) ? 'ltr-content' : ''}`}>
-                                        {item.title}
-                                    </h4>
-                                    {item.description && (
-                                        <p className={`text-xs text-slate-400 leading-relaxed line-clamp-2 ${isEnglish(item.description) ? 'ltr-content' : ''}`}>
-                                            {item.description}
-                                        </p>
-                                    )}
-                                    <div className="mt-auto pt-4 border-t border-white/5 flex items-center justify-between">
-                                        <span className="text-[10px] font-mono font-bold text-slate-500">درس {sIdx + 1}</span>
-                                        <div className={`flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/5 text-slate-400 group-hover:bg-primary/10 group-hover:text-primary transition-all`}>
-                                            <span className="text-[9px] font-bold uppercase">پیش‌نمایش</span>
-                                            <BookOpen size={10} />
+                        {chItems.map((item, sIdx) => {
+                            const mediaList = item.media || [];
+                            const vidCount = mediaList.filter(m => m.media_type === 'video' || m.media_type === 'embed').length;
+                            const imgCount = mediaList.filter(m => m.media_type === 'image').length;
+                            return (
+                                <div
+                                    key={item.id}
+                                    onClick={() => mediaList.length > 0 && setPreviewItem(item)}
+                                    className={`group relative p-6 rounded-[1.75rem] border transition-all duration-500 overflow-hidden flex flex-col min-h-[160px] bg-dark-lightest/15 border-white/5 hover:bg-dark-lightest/30 ${sColor.classes.hoverBorder} hover:shadow-xl ${mediaList.length > 0 ? 'cursor-pointer' : ''}`}
+                                >
+                                    <div className="relative z-10 flex flex-col h-full">
+                                        <div className="flex items-start justify-between gap-2 mb-3">
+                                            <div className="flex flex-col gap-1">
+                                                <span className={`text-[9px] font-black uppercase tracking-[0.2em] opacity-60 ${sColor.classes.text}`}>
+                                                    {item.chapter || 'بخش اصلی'}
+                                                </span>
+                                                <div className={`h-0.5 w-6 rounded-full bg-gradient-to-r ${sColor.classes.from} to-transparent opacity-50`} />
+                                            </div>
+                                            {mediaList.length > 0 && (
+                                                <div className="flex items-center gap-1.5">
+                                                    {vidCount > 0 && (
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 border border-primary/30 text-purple-200 text-[10px] font-bold">
+                                                            <Video size={10} /> {vidCount}
+                                                        </span>
+                                                    )}
+                                                    {imgCount > 0 && (
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-200 text-[10px] font-bold">
+                                                            <ImageIcon size={10} /> {imgCount}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <h4 className={`text-sm font-bold leading-[1.6] mb-2 flex-1 text-slate-100 group-hover:text-white transition-all duration-300 ${isEnglish(item.title) ? 'ltr-content' : ''}`}>
+                                            {item.title}
+                                        </h4>
+                                        {item.description && (
+                                            <p className={`text-xs text-slate-400 leading-relaxed line-clamp-2 ${isEnglish(item.description) ? 'ltr-content' : ''}`}>
+                                                {item.description}
+                                            </p>
+                                        )}
+                                        <div className="mt-auto pt-4 border-t border-white/5 flex items-center justify-between">
+                                            <span className="text-[10px] font-mono font-bold text-slate-500">درس {sIdx + 1}</span>
+                                            {mediaList.length > 0 ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); setPreviewItem(item); }}
+                                                    className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/25 transition-all"
+                                                >
+                                                    <Video size={11} />
+                                                    <span className="text-[10px] font-bold">مشاهده رسانه‌ها</span>
+                                                </button>
+                                            ) : (
+                                                <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/5 text-slate-400 group-hover:bg-primary/10 group-hover:text-primary transition-all">
+                                                    <span className="text-[9px] font-bold uppercase">پیش‌نمایش</span>
+                                                    <BookOpen size={10} />
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
             ))}
+
+            {/* Public Session Media Preview Modal (accessible to all users) */}
+            {previewItem && (
+                <div
+                    className="fixed inset-0 z-[9998] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+                    dir="rtl"
+                    onClick={() => setPreviewItem(null)}
+                >
+                    <div
+                        className="w-full max-w-3xl max-h-[88vh] bg-[#151320] border border-purple-500/25 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-6 py-4 border-b border-white/[0.06] bg-black/25 flex items-center justify-between gap-3 shrink-0">
+                            <div className="min-w-0">
+                                <span className="text-[11px] font-bold text-primary block">ویدیوها و تصاویر جلسه</span>
+                                <h4 className="text-base font-extrabold text-white truncate">{previewItem.title}</h4>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setPreviewItem(null)}
+                                className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 flex items-center justify-center shrink-0"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+                            <SessionMediaGallery media={previewItem.media || []} canManage={false} compact={true} />
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

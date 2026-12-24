@@ -16,10 +16,10 @@ class Settings(BaseSettings):
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///./backend/learning_app.db")
     avalai_api_key: str = os.getenv("AVALAI_API_KEY", "")
     avalai_base_url: str = os.getenv("AVALAI_BASE_URL", "https://api.avalai.ir/v1")
-    avalai_content_model: str = os.getenv("AVALAI_CONTENT_MODEL", "gpt-4o-mini")
-    avalai_coach_model: str = os.getenv("AVALAI_COACH_MODEL", "gpt-4o-mini")
-    avalai_knowledge_model: str = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gpt-4o-mini")
-    avalai_image_model: str = os.getenv("AVALAI_IMAGE_MODEL", "dall-e-3")
+    avalai_content_model: str = os.getenv("AVALAI_CONTENT_MODEL", "gemini-flash-lite-latest")
+    avalai_coach_model: str = os.getenv("AVALAI_COACH_MODEL", "gemini-flash-lite-latest")
+    avalai_knowledge_model: str = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gemini-flash-lite-latest")
+    avalai_image_model: str = os.getenv("AVALAI_IMAGE_MODEL", "gemini-flash-lite-latest")
     avalai_embedding_model: str = os.getenv("AVALAI_EMBEDDING_MODEL", "text-embedding-3-small")
 
     class Config:

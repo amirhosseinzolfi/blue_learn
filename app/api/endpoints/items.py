@@ -10,6 +10,8 @@ from app.schemas import StudyTimeUpdate
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
 from app.services.settings_service import resolve_user_ai_config
+from app.services.source_ingestion_service import build_source_context_for_item
+from app.services.quiz_gate_service import ensure_item_unlocked, get_course_quiz_gate_map
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -21,10 +23,17 @@ def complete_item(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-    """Marks a syllabus lesson as completed and schedules cognitive profiling updates."""
+    """Marks a syllabus lesson as completed (requires passing the session quiz >= 70%)."""
     item = db.query(models.OutlineItem).filter(models.OutlineItem.id == item_id).first()
     if not item or not item.course or item.course.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Item not found")
+
+    gate_info = ensure_item_unlocked(db, current_user.id, item)
+    if not gate_info.get("quiz_passed"):
+        raise HTTPException(
+            status_code=403,
+            detail="برای تکمیل این جلسه، ابتدا باید در آزمون تستی جلسه حداقل نمره ۷۰٪ کسب کنید."
+        )
 
     item.is_completed = True
     item.completed_at = datetime.now().isoformat()
@@ -129,6 +138,8 @@ def generate_specific_micro(
     if not item or not item.course or item.course.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Item not found")
 
+    ensure_item_unlocked(db, current_user.id, item)
+
     import json
 
     course = item.course
@@ -179,6 +190,8 @@ def generate_specific_micro(
     except Exception:
         item_kc = []
 
+    source_context = build_source_context_for_item(db, item)
+
     content = agent_service.get_content(
         subject=course.title,
         item_title=item.title,
@@ -194,6 +207,8 @@ def generate_specific_micro(
         session_description=item.description,
         session_learning_objectives=item_lo,
         session_key_concepts=item_kc,
+        source_context=source_context,
+        source_mode=course.source_mode or "ai",
         api_key=user_api_key,
         content_model=user_content_model
     )
@@ -253,10 +268,16 @@ def get_daily_micro_courses(
     rng = random.Random(seed)
     
     for course in courses:
+        gate_map = get_course_quiz_gate_map(db, current_user.id, course.items)
         items = list(course.items)
         rng.shuffle(items)
         
-        valid_items = [i for i in items if not i.is_completed and i.id not in excluded]
+        valid_items = [
+            i for i in items
+            if not i.is_completed
+            and i.id not in excluded
+            and not gate_map.get(i.id, {}).get("is_locked", False)
+        ]
         selected = valid_items[:count]
         
         for item in selected:

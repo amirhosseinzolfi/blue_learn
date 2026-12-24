@@ -100,6 +100,7 @@ def get_stats(
             "name": user_profile.name,
             "age": user_profile.age,
             "education_level": user_profile.education_level,
+            "department": user_profile.department,
             "background_experience": user_profile.background_experience,
             "primary_goals": user_profile.primary_goals,
             "additional_info": user_profile.additional_info

@@ -114,6 +114,41 @@ class SessionQuizSchema(BaseModel):
     questions: List[QuizQuestionSchema] = Field(description=prompts.QUIZ_QUESTIONS_LIST)
 
 
+class SourceOutlineItemSchema(BaseModel):
+    """Syllabus session derived from user-provided source chunks."""
+    session_id: str = Field(description=prompts.OUTLINE_ITEM_SESSION_ID)
+    title: str = Field(description=prompts.OUTLINE_ITEM_TITLE)
+    description: str = Field(description=prompts.OUTLINE_ITEM_DESCRIPTION)
+    learning_objectives: List[str] = Field(description=prompts.OUTLINE_ITEM_LEARNING_OBJECTIVES)
+    key_concepts: List[str] = Field(description=prompts.OUTLINE_ITEM_KEY_CONCEPTS)
+    source_chunk_indices: List[int] = Field(
+        default=[],
+        description="List of 0-based integer chunk indices (from [CHUNK_i] tags in the source) that this session covers."
+    )
+
+
+class SourceOutlineChapterSchema(BaseModel):
+    """Syllabus chapter derived from user-provided source material."""
+    chapter_id: str = Field(description=prompts.OUTLINE_CHAPTER_ID)
+    title: str = Field(description=prompts.OUTLINE_CHAPTER_TITLE)
+    description: str = Field(description=prompts.OUTLINE_CHAPTER_DESCRIPTION)
+    sessions: List[SourceOutlineItemSchema] = Field(description=prompts.OUTLINE_CHAPTER_SESSIONS)
+
+
+class SourceCourseGenerationSchema(BaseModel):
+    """Full course curriculum generated strictly from user-provided source material."""
+    title: str = Field(description=prompts.COURSE_GEN_TITLE)
+    short_title: str = Field(description=prompts.COURSE_GEN_SHORT_TITLE)
+    level: str = Field(description=prompts.COURSE_GEN_LEVEL)
+    total_estimated_hours: int = Field(description=prompts.COURSE_GEN_HOURS)
+    target_user_summary: str = Field(description=prompts.COURSE_GEN_USER_SUMMARY)
+    course_goal: str = Field(description=prompts.COURSE_GEN_GOAL)
+    course_description: str = Field(description=prompts.COURSE_GEN_DESCRIPTION)
+    learning_outcomes: List[str] = Field(description=prompts.COURSE_GEN_OUTCOMES)
+    prerequisites: List[str] = Field(description=prompts.COURSE_GEN_PREREQS)
+    chapters: List[SourceOutlineChapterSchema] = Field(description=prompts.COURSE_GEN_CHAPTERS)
+
+
 # ==========================================
 # 2. HTTP ENDPOINTS INPUTS / OUTPUTS
 # ==========================================
@@ -134,8 +169,51 @@ class SettingsSchema(BaseModel):
     name: Optional[str] = None
     age: Optional[str] = None
     education: Optional[str] = None
+    department: Optional[str] = None
     background_experience: Optional[str] = None
     additional_info: Optional[str] = None
+
+
+class SessionMediaCreate(BaseModel):
+    """Media item payload attached to a session during course creation/editing."""
+    media_type: str = "image"  # image | video | embed
+    title: Optional[str] = None
+    caption: Optional[str] = None
+    url: str
+    original_url: Optional[str] = None
+    position: str = "top"  # top | bottom
+
+
+class SessionMediaOut(BaseModel):
+    """API serialization schema for SessionMedia."""
+    id: int
+    course_id: int
+    item_id: int
+    media_type: str
+    title: Optional[str] = None
+    caption: Optional[str] = None
+    url: str
+    original_url: Optional[str] = None
+    position: str = "top"
+    order: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class SessionMediaLinkRequest(BaseModel):
+    """API payload for attaching an image/video/embed URL to a session."""
+    url: str
+    title: Optional[str] = None
+    caption: Optional[str] = None
+    position: str = "top"
+
+
+class SessionMediaUpdateRequest(BaseModel):
+    """API payload for updating media title, caption, or display position."""
+    title: Optional[str] = None
+    caption: Optional[str] = None
+    position: Optional[str] = None
 
 
 class OutlineItemCreate(BaseModel):
@@ -145,6 +223,7 @@ class OutlineItemCreate(BaseModel):
     description: str
     learning_objectives: List[str]
     key_concepts: List[str]
+    media: List[SessionMediaCreate] = []
 
 
 class OutlineChapterCreate(BaseModel):
@@ -169,6 +248,7 @@ class CourseCreate(BaseModel):
     chapters: List[OutlineChapterCreate]
     color: Optional[str] = None
     generate_cover: Optional[bool] = False
+    is_published: Optional[bool] = False
 
 
 class ChatMessage(BaseModel):
@@ -219,6 +299,11 @@ class OutlineItemOut(BaseModel):
     is_completed: bool
     content: Optional[str] = None
     study_time: int = 0
+    source_chunk_ids: Optional[List[int]] = None
+    is_locked: bool = False
+    quiz_passed: bool = False
+    best_quiz_score: Optional[float] = None
+    media: List[SessionMediaOut] = []
 
     class Config:
         from_attributes = True
@@ -245,6 +330,7 @@ class CourseOut(BaseModel):
     is_published: bool = False
     published_at: Optional[str] = None
     source_course_id: Optional[int] = None
+    source_mode: Optional[str] = "ai"
     items: List[OutlineItemOut]
 
     class Config:
@@ -286,6 +372,7 @@ class GlobalOutlineItemOut(BaseModel):
     chapter_id: Optional[str] = None
     description: Optional[str] = None
     order: int
+    media: List[SessionMediaOut] = []
 
 
 class CourseRatingRequest(BaseModel):
@@ -310,6 +397,7 @@ class CourseUpdate(BaseModel):
     learning_outcomes: Optional[List[str]] = None
     prerequisites: Optional[List[str]] = None
     color: Optional[str] = None
+    is_published: Optional[bool] = None
 
 
 class OutlineItemEdit(BaseModel):
@@ -320,6 +408,7 @@ class OutlineItemEdit(BaseModel):
     description: Optional[str] = ""
     learning_objectives: List[str] = []
     key_concepts: List[str] = []
+    media: Optional[List[SessionMediaCreate]] = None
 
 
 class OutlineChapterEdit(BaseModel):
@@ -339,3 +428,59 @@ class QuizSubmitRequest(BaseModel):
     """API payload for submitting user answers to a session quiz."""
     quiz_id: int
     answers: List[int]
+
+
+class SourceFilePayload(BaseModel):
+    """Metadata and cleaned text of a single user-provided source."""
+    filename: str
+    source_type: str = "text"
+    raw_text: str
+    char_count: int = 0
+
+
+class SourceChunkPayload(BaseModel):
+    """A single numbered chunk extracted from user sources."""
+    chunk_index: int
+    source_name: str = ""
+    heading: Optional[str] = None
+    content: str
+    char_count: int = 0
+
+
+class SourceCourseSessionConfirm(BaseModel):
+    """Reviewed session item when confirming a source-based course."""
+    session_id: Optional[str] = None
+    title: str
+    description: Optional[str] = ""
+    learning_objectives: List[str] = []
+    key_concepts: List[str] = []
+    source_chunk_indices: List[int] = []
+    media: List[SessionMediaCreate] = []
+
+
+class SourceCourseChapterConfirm(BaseModel):
+    """Reviewed chapter when confirming a source-based course."""
+    chapter_id: Optional[str] = None
+    title: str
+    description: Optional[str] = ""
+    sessions: List[SourceCourseSessionConfirm]
+
+
+class SourceCourseConfirmRequest(BaseModel):
+    """API payload for persisting a reviewed source-grounded course."""
+    title: str
+    short_title: Optional[str] = None
+    level: Optional[str] = "متوسط"
+    total_estimated_hours: int = 2
+    target_user_summary: Optional[str] = ""
+    course_goal: Optional[str] = ""
+    course_description: Optional[str] = ""
+    learning_outcomes: List[str] = []
+    prerequisites: List[str] = []
+    chapters: List[SourceCourseChapterConfirm]
+    source_mode: str = "strict_source"  # strict_source | enriched_source
+    sources: List[SourceFilePayload]
+    chunks: List[SourceChunkPayload]
+    color: Optional[str] = "purple"
+    generate_cover: Optional[bool] = False
+    is_published: Optional[bool] = False

@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.endpoints import settings, courses, items, chat, profile, auth, global_courses, quiz
+from app.api.endpoints import settings, courses, items, chat, profile, auth, global_courses, quiz, source_courses, media
 
 # Master API Router
 api_router = APIRouter()
@@ -9,6 +9,8 @@ api_router = APIRouter()
 # This prevents prefix conflicts and guarantees 100% route alignment.
 api_router.include_router(auth.router)
 api_router.include_router(settings.router)
+api_router.include_router(media.router)
+api_router.include_router(source_courses.router)
 api_router.include_router(courses.router)
 api_router.include_router(items.router)
 api_router.include_router(chat.router)

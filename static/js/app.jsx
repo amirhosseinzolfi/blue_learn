@@ -16,7 +16,15 @@ function buildOutlineChaptersFromCourse(course) {
             title: item.title,
             description: item.description || '',
             learning_objectives: item.learning_objectives || [],
-            key_concepts: item.key_concepts || []
+            key_concepts: item.key_concepts || [],
+            media: (item.media || []).map(m => ({
+                media_type: m.media_type,
+                title: m.title || '',
+                caption: m.caption || '',
+                url: m.url,
+                original_url: m.original_url || null,
+                position: m.position || 'top',
+            }))
         });
     });
     return chapters;
@@ -26,14 +34,14 @@ function emptyCourseCreateForm() {
     return {
         title: '', short_title: '', course_description: '', level: '', total_estimated_hours: '',
         course_goal: '', target_user_summary: '', learning_outcomes: [], prerequisites: [],
-        color: 'purple', cover_image: null, preview_image: null
+        color: 'purple', cover_image: null, preview_image: null, is_published: false, is_cloned: false
     };
 }
 
 function emptyCourseOutline() {
     return [{
         chapter_id: `ch_${Date.now()}`, title: '', description: '',
-        sessions: [{ id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [] }]
+        sessions: [{ id: null, session_id: `s_${Date.now()}`, title: '', description: '', learning_objectives: [], key_concepts: [], media: [] }]
     }];
 }
 
@@ -50,7 +58,7 @@ function App() {
     const [stats, setStats] = useState({ total_courses: 0, completed_courses: 0, total_sessions: 0, total_completed_sessions: 0, total_study_time: 0, recent_completed: [], activity_data: [] });
     const [insights, setInsights] = useState([]);
     const [isInsightLoading, setIsInsightLoading] = useState(false);
-    const [settings, setSettings] = useState({ google_api_key: '', image_api_key: '', content_model: 'gpt-4o-mini', coach_model: 'gpt-4o-mini', knowledge_model: 'gpt-4o-mini', image_model: 'dall-e-3', auto_generate_covers: false });
+    const [settings, setSettings] = useState({ google_api_key: '', image_api_key: '', content_model: 'gemini-flash-lite-latest', coach_model: 'gemini-flash-lite-latest', knowledge_model: 'gemini-flash-lite-latest', image_model: 'gemini-flash-lite-latest', auto_generate_covers: false });
     const [settingsMeta, setSettingsMeta] = useState({ has_user_api_key: false, has_env_api_key: false, active_api_key_source: 'none', defaults: null, available_models: null });
     const [settingsSaved, setSettingsSaved] = useState(false);
     const [settingsSaving, setSettingsSaving] = useState(false);
@@ -83,6 +91,9 @@ function App() {
     });
     const [courseOutlineForm, setCourseOutlineForm] = useState([]);
     const [isCourseCreateModalOpen, setIsCourseCreateModalOpen] = useState(false);
+    const [isSourceCourseModalOpen, setIsSourceCourseModalOpen] = useState(false);
+    const [batchGenState, setBatchGenState] = useState({ active: false, courseId: null, index: 0, total: 0, currentTitle: '', generated: 0, failed: 0 });
+    const batchAbortRef = useRef(null);
     const [courseCreateForm, setCourseCreateForm] = useState(emptyCourseCreateForm());
     const [courseCreateOutlineForm, setCourseCreateOutlineForm] = useState(emptyCourseOutline());
     const [microSettings, setMicroSettings] = useState(() => { const s = localStorage.getItem('micro_settings'); return s ? JSON.parse(s) : { courseIds: [], countPerCourse: 1 }; });
@@ -116,7 +127,7 @@ function App() {
         setDailyMicroCourses([]);
         setStats({ total_courses: 0, completed_courses: 0, total_sessions: 0, total_completed_sessions: 0, total_study_time: 0, recent_completed: [], activity_data: [] });
         setInsights([]);
-        setSettings({ google_api_key: '', image_api_key: '', content_model: 'gpt-4o-mini', coach_model: 'gpt-4o-mini', knowledge_model: 'gpt-4o-mini', image_model: 'dall-e-3', auto_generate_covers: false });
+        setSettings({ google_api_key: '', image_api_key: '', content_model: 'gemini-flash-lite-latest', coach_model: 'gemini-flash-lite-latest', knowledge_model: 'gemini-flash-lite-latest', image_model: 'gemini-flash-lite-latest', auto_generate_covers: false });
         setSettingsMeta({ has_user_api_key: false, has_env_api_key: false, active_api_key_source: 'none', defaults: null, available_models: null });
         setCurrentView('courses');
     };
@@ -127,14 +138,15 @@ function App() {
         setSettings({
             google_api_key:        d.google_api_key || '',
             image_api_key:         d.image_api_key || '',
-            content_model:         d.content_model || defs.content_model || 'gpt-4o-mini',
-            coach_model:           d.coach_model || defs.coach_model || 'gpt-4o-mini',
-            knowledge_model:       d.knowledge_model || defs.knowledge_model || 'gpt-4o-mini',
-            image_model:           d.image_model || defs.image_model || 'dall-e-3',
+            content_model:         d.content_model || defs.content_model || 'gemini-flash-lite-latest',
+            coach_model:           d.coach_model || defs.coach_model || 'gemini-flash-lite-latest',
+            knowledge_model:       d.knowledge_model || defs.knowledge_model || 'gemini-flash-lite-latest',
+            image_model:           d.image_model || defs.image_model || 'gemini-flash-lite-latest',
             auto_generate_covers:  d.auto_generate_covers !== undefined ? d.auto_generate_covers : false,
             name:                  d.name || '',
             age:                   d.age || '',
             education:             d.education || '',
+            department:            d.department || '',
             background_experience: d.background_experience || '',
             additional_info:       d.additional_info || ''
         });
@@ -321,6 +333,17 @@ function App() {
 
     const generateItem = async (itemId) => {
         const target = selectedCourse.items.find(i => i.id === itemId);
+        if (target?.is_locked) {
+            const blocker = selectedCourse.items.find(i => !i.is_locked && !i.quiz_passed);
+            showToast(
+                blocker
+                    ? `این جلسه قفل است. ابتدا در آزمون جلسه «${blocker.title}» حداقل نمره ۷۰٪ کسب کنید.`
+                    : 'این جلسه قفل است. ابتدا باید آزمون جلسه قبلی را با حداقل نمره ۷۰٪ قبول شوید.',
+                'error'
+            );
+            return;
+        }
+        const previousViewing = viewingItem;
         if (target) setViewingItem({ ...target, content: null });
         setLoadingItemId(itemId); setLoading(true);
         try {
@@ -330,29 +353,11 @@ function App() {
             setSelectedCourse(course);
             const fresh = course.items.find(i => i.id === itemId);
             if (fresh) setViewingItem(prev => (prev && prev.id === itemId) ? fresh : prev);
-        } catch (e) { console.error(e); } finally { setLoadingItemId(null); setLoading(false); }
-    };
-
-    const completeItem = async (itemId) => {
-        await syncNow(itemId);
-        try {
-            await api.completeItem(itemId);
-            if (viewingItem?.id === itemId) { 
-                setViewingItem(v => ({ ...v, is_completed: true })); 
-                showToast('تبریک! این درس با موفقیت به پایان رسید.'); 
-            }
-            // Update selectedCourse items locally for immediate feedback
-            setSelectedCourse(prev => {
-                if (!prev) return prev;
-                return { ...prev, items: prev.items.map(i => i.id === itemId ? { ...i, is_completed: true } : i) };
-            });
-            fetchStats();
-            setDailyMicroCourses(prev => {
-                const updated = prev.map(i => i.item_id === itemId ? { ...i, is_completed: true } : i);
-                localStorage.setItem(`daily_courses_${new Date().toISOString().split('T')[0]}`, JSON.stringify(updated));
-                return updated;
-            });
-        } catch (e) { console.error(e); }
+        } catch (e) {
+            console.error(e);
+            setViewingItem(previousViewing);
+            showToast(e?.response?.data?.detail || 'خطا در تولید محتوای جلسه.', 'error');
+        } finally { setLoadingItemId(null); setLoading(false); }
     };
 
     const handleMicroCardClick = async (item) => {
@@ -363,6 +368,16 @@ function App() {
             setSelectedCourse(course); await loadChatHistory(item.course_id);
             const target = course.items.find(i => i.id === item.item_id);
             if (!target) return;
+            if (target.is_locked) {
+                const blocker = course.items.find(i => !i.is_locked && !i.quiz_passed);
+                showToast(
+                    blocker
+                        ? `این جلسه قفل است. ابتدا آزمون جلسه «${blocker.title}» را با نمره حداقل ۷۰٪ قبول شوید.`
+                        : 'این جلسه قفل است. ابتدا آزمون جلسه قبلی را با نمره حداقل ۷۰٪ قبول شوید.',
+                    'error'
+                );
+                return;
+            }
             if (target.content) { setViewingItem(target); return; }
             setViewingItem({ ...target, content: null }); setLoadingItemId(target.id);
             const gen = await api.generateItem(target.id, autoGenerateSessionCovers);
@@ -450,7 +465,9 @@ function App() {
             prerequisites: full.prerequisites || [],
             color: full.color || 'purple',
             cover_image: null,
-            preview_image: full.cover_image
+            preview_image: full.cover_image,
+            is_published: Boolean(full.is_published),
+            is_cloned: Boolean(full.source_course_id)
         });
         setCourseOutlineForm(buildOutlineChaptersFromCourse(full));
         setIsCourseSettingsModalOpen(true);
@@ -469,7 +486,8 @@ function App() {
                 target_user_summary: courseSettingsForm.target_user_summary,
                 learning_outcomes: courseSettingsForm.learning_outcomes,
                 prerequisites: courseSettingsForm.prerequisites,
-                color: courseSettingsForm.color
+                color: courseSettingsForm.color,
+                is_published: courseSettingsForm.is_cloned ? undefined : Boolean(courseSettingsForm.is_published)
             });
             await api.updateCourseOutline(editingCourse.id, { chapters: courseOutlineForm });
             if (courseSettingsForm.cover_image) await api.uploadCover(editingCourse.id, courseSettingsForm.cover_image);
@@ -486,6 +504,79 @@ function App() {
         setIsCourseCreateModalOpen(true);
     };
 
+    const startBatchGenerate = async (courseId) => {
+        if (batchGenState.active) return;
+        const controller = new AbortController();
+        batchAbortRef.current = controller;
+        setBatchGenState({ active: true, courseId, index: 0, total: 0, currentTitle: 'در حال آماده‌سازی...', generated: 0, failed: 0 });
+
+        try {
+            await api.generateAllSessionsStream(
+                courseId,
+                autoGenerateSessionCovers,
+                async (evt) => {
+                    if (evt.type === 'start') {
+                        setBatchGenState(prev => ({ ...prev, total: evt.total || 0 }));
+                    } else if (evt.type === 'progress') {
+                        setBatchGenState(prev => ({
+                            ...prev,
+                            index: evt.index || prev.index,
+                            total: evt.total || prev.total,
+                            currentTitle: evt.title || prev.currentTitle,
+                            generated: evt.status === 'done' ? prev.generated + 1 : prev.generated,
+                            failed: evt.status === 'error' ? prev.failed + 1 : prev.failed,
+                        }));
+                        if (evt.status === 'done') {
+                            try {
+                                const refreshed = await api.fetchCourse(courseId);
+                                setSelectedCourse(prev => (prev && prev.id === courseId ? refreshed : prev));
+                                setCourses(prev => prev.map(c => c.id === courseId ? refreshed : c));
+                            } catch {}
+                        }
+                    } else if (evt.type === 'complete') {
+                        const msg = evt.failed > 0
+                            ? `تولید یکجا پایان یافت (${evt.generated} درس تولید شد، ${evt.failed} خطا).`
+                            : `همه ${evt.generated} درس باقی‌مانده با موفقیت تولید شدند!`;
+                        showToast(msg, evt.failed > 0 ? 'error' : 'success');
+                    }
+                },
+                controller.signal
+            );
+            const finalCourse = await api.fetchCourse(courseId);
+            setSelectedCourse(prev => (prev && prev.id === courseId ? finalCourse : prev));
+            fetchCourses();
+        } catch (err) {
+            if (err?.name === 'AbortError') {
+                showToast('تولید یکجا متوقف شد. جلسات تولیدشده ذخیره شده‌اند.');
+            } else {
+                console.error(err);
+                showToast(err?.message || 'خطا در تولید یکجای جلسات.', 'error');
+            }
+        } finally {
+            batchAbortRef.current = null;
+            setBatchGenState({ active: false, courseId: null, index: 0, total: 0, currentTitle: '', generated: 0, failed: 0 });
+        }
+    };
+
+    const cancelBatchGenerate = () => {
+        if (batchAbortRef.current) {
+            batchAbortRef.current.abort();
+        }
+    };
+
+    const handleSourceCourseCreated = async (createdCourse, shouldGenerateAll) => {
+        setIsSourceCourseModalOpen(false);
+        await fetchCourses();
+        showToast('دوره جدید از محتوای شخصی شما با موفقیت ساخته شد!');
+        if (createdCourse?.id) {
+            setCurrentView('courses');
+            await selectCourse(createdCourse.id);
+            if (shouldGenerateAll) {
+                startBatchGenerate(createdCourse.id);
+            }
+        }
+    };
+
     const saveCourseCreate = async (e) => {
         e.preventDefault(); setLoading(true);
         try {
@@ -500,6 +591,7 @@ function App() {
                 learning_outcomes: courseCreateForm.learning_outcomes || [],
                 prerequisites: courseCreateForm.prerequisites || [],
                 color: courseCreateForm.color,
+                is_published: Boolean(courseCreateForm.is_published),
                 chapters: courseCreateOutlineForm.map(ch => ({
                     chapter_id: ch.chapter_id,
                     title: ch.title,
@@ -509,7 +601,8 @@ function App() {
                         title: s.title,
                         description: s.description || '',
                         learning_objectives: s.learning_objectives || [],
-                        key_concepts: s.key_concepts || []
+                        key_concepts: s.key_concepts || [],
+                        media: s.media || []
                     }))
                 })),
                 generate_cover: false
@@ -697,9 +790,13 @@ function App() {
             {/* Toast */}
             {toast && (
                 <div className="fixed top-8 left-1/2 -translate-x-1/2 z-[100] animate-in fade-in slide-in-from-top-4 duration-500">
-                    <div className="bg-dark-lightest/80 backdrop-blur-xl border border-green-500/30 px-6 py-4 rounded-2xl shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] flex items-center gap-4">
-                        <div className="w-10 h-10 bg-green-500/20 rounded-xl flex items-center justify-center text-green-400">
-                            <window.Icons.CheckCircle size={24} />
+                    <div className={`bg-dark-lightest/90 backdrop-blur-xl border px-6 py-4 rounded-2xl shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] flex items-center gap-4 ${
+                        toast.type === 'error' ? 'border-amber-500/40' : 'border-green-500/30'
+                    }`}>
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                            toast.type === 'error' ? 'bg-amber-500/20 text-amber-400' : 'bg-green-500/20 text-green-400'
+                        }`}>
+                            {toast.type === 'error' ? <window.Icons.Lock size={22} /> : <window.Icons.CheckCircle size={24} />}
                         </div>
                         <p className="text-white font-bold text-sm">{toast.message}</p>
                     </div>
@@ -712,7 +809,7 @@ function App() {
                 <div className="absolute bottom-[-10%] left-[-10%] w-[30rem] h-[30rem] bg-indigo-500/10 blur-[120px] rounded-full" />
             </div>
 
-            <Sidebar currentView={currentView} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
+            <Sidebar currentView={currentView} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
 
             <main ref={mainScrollRef} className="flex-1 h-screen overflow-y-auto p-4 md:p-8 relative">
                 <div className="max-w-6xl mx-auto pb-12">
@@ -720,13 +817,63 @@ function App() {
                         <CoursesView
                             courses={courses} selectedCourse={selectedCourse} viewingItem={viewingItem} setViewingItem={changeViewingItem}
                             onOpenChatModal={openChatModal}
+                            onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)}
                             onSelectCourse={selectCourse} onBack={() => changeSelectedCourse(null)} onEditCourse={openEditCourse}
                             onTogglePublish={togglePublishCourse} onOpenGlobalCourses={openGlobalCourses}
-                            onDeleteCourse={deleteCourse} onGenerateItem={generateItem} onCompleteItem={completeItem}
-                            onQuizSubmitted={(res) => {
-                                showToast(`آزمون ثبت شد! نمره شما: ${Math.round(res.score_percent)}%`);
+                            onDeleteCourse={deleteCourse} onGenerateItem={generateItem} onSyncStudyTime={syncNow}
+                            onQuizSubmitted={async (res) => {
+                                await syncNow(res?.item_id || viewingItem?.id);
+                                if (res.passed || res.quiz_passed) {
+                                    setIsPaused(true);
+                                    if (viewingItem?.id === res.item_id) {
+                                        setViewingItem(v => v ? { ...v, is_completed: true, quiz_passed: true, best_quiz_score: res.best_score } : v);
+                                    }
+                                    setDailyMicroCourses(prev => {
+                                        const updated = prev.map(i => i.item_id === res.item_id ? { ...i, is_completed: true } : i);
+                                        localStorage.setItem(`daily_courses_${new Date().toISOString().split('T')[0]}`, JSON.stringify(updated));
+                                        return updated;
+                                    });
+                                    showToast(
+                                        res.unlocked_next_item_title
+                                            ? `آفرین! نمره ${Math.round(res.score_percent)}% — درس تکمیل شد و جلسه «${res.unlocked_next_item_title}» باز شد!`
+                                            : `آفرین! نمره ${Math.round(res.score_percent)}% — این درس با موفقیت تکمیل شد!`
+                                    );
+                                } else {
+                                    showToast(`نمره شما ${Math.round(res.score_percent)}% شد. برای تکمیل درس و باز شدن جلسه بعدی حداقل ۷۰٪ لازم است.`, 'error');
+                                }
+                                if (selectedCourse?.id) {
+                                    try {
+                                        const refreshed = await api.fetchCourse(selectedCourse.id);
+                                        setSelectedCourse(refreshed);
+                                        setCourses(prev => prev.map(c => c.id === refreshed.id ? refreshed : c));
+                                        if (viewingItem?.id) {
+                                            const freshItem = refreshed.items.find(i => i.id === viewingItem.id);
+                                            if (freshItem) setViewingItem(freshItem);
+                                        }
+                                    } catch (e) { console.error(e); }
+                                }
                                 fetchStats();
                                 setTimeout(() => fetchStats(), 5000);
+                            }}
+                            onLockedItemClick={(lockedItem, blocker) => {
+                                showToast(
+                                    blocker
+                                        ? `این جلسه قفل است. ابتدا باید در آزمون جلسه «${blocker.title}» حداقل نمره ۷۰٪ کسب کنید.`
+                                        : 'این جلسه قفل است. ابتدا باید در آزمون جلسه قبلی حداقل نمره ۷۰٪ کسب کنید.',
+                                    'error'
+                                );
+                            }}
+                            onRefreshCourse={async () => {
+                                if (!selectedCourse?.id) return;
+                                try {
+                                    const refreshed = await api.fetchCourse(selectedCourse.id);
+                                    setSelectedCourse(refreshed);
+                                    setCourses(prev => prev.map(c => c.id === refreshed.id ? refreshed : c));
+                                    if (viewingItem?.id) {
+                                        const freshItem = refreshed.items.find(i => i.id === viewingItem.id);
+                                        if (freshItem) setViewingItem(freshItem);
+                                    }
+                                } catch (e) { console.error(e); }
                             }}
                             autoGenerateSessionCovers={autoGenerateSessionCovers} setAutoGenerateSessionCovers={setAutoGenerateSessionCovers}
                             onCopyContent={copyContent} onCopyCourseContent={copyCourseContent} onSendCoach={sendCoachMessage}
@@ -744,6 +891,7 @@ function App() {
                             sidebarRatio={sidebarRatio} isDragging={isDragging} startDrag={startDrag} contentRef={contentRef}
                             isTimerPaused={isPaused} setIsTimerPaused={setIsPaused} onManualTimeUpdate={setManualTime}
                             coursesLoading={coursesLoading}
+                            batchGenState={batchGenState} onGenerateAll={startBatchGenerate} onCancelGenerateAll={cancelBatchGenerate}
                         />
                     )}
                     {currentView === 'global' && (
@@ -839,6 +987,13 @@ function App() {
                     outlineChapters={courseCreateOutlineForm} setOutlineChapters={setCourseCreateOutlineForm}
                     onSave={saveCourseCreate} onClose={() => setIsCourseCreateModalOpen(false)}
                     loading={loading} coverInputRef={createCoverImageInputRef} />
+            )}
+            {isSourceCourseModalOpen && (
+                <SourceCourseModal
+                    onClose={() => setIsSourceCourseModalOpen(false)}
+                    onCourseCreated={handleSourceCourseCreated}
+                    autoGenerateSessionCovers={autoGenerateSessionCovers}
+                />
             )}
         </div>
     );

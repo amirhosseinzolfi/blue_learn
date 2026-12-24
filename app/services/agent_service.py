@@ -22,17 +22,19 @@ from app.schemas import (
     ChatAgentResponse,
     ProfilerUpdateSchema,
     IncrementalProfilerUpdateSchema,
-    SessionQuizSchema
+    SessionQuizSchema,
+    SourceCourseGenerationSchema
 )
+from app.services.source_ingestion_service import ensure_full_chunk_coverage
 
 # ==========================================
 # 1. LLM ENGINE INSTANTIATIONS
 # ==========================================
 
-DEFAULT_CONTENT_MODEL   = os.getenv("AVALAI_CONTENT_MODEL", "gpt-4o-mini")
-DEFAULT_COACH_MODEL     = os.getenv("AVALAI_COACH_MODEL", "gpt-4o-mini")
-DEFAULT_KNOWLEDGE_MODEL = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gpt-4o-mini")
-DEFAULT_IMAGE_MODEL     = os.getenv("AVALAI_IMAGE_MODEL", "dall-e-3")
+DEFAULT_CONTENT_MODEL   = os.getenv("AVALAI_CONTENT_MODEL", "gemini-flash-lite-latest")
+DEFAULT_COACH_MODEL     = os.getenv("AVALAI_COACH_MODEL", "gemini-flash-lite-latest")
+DEFAULT_KNOWLEDGE_MODEL = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gemini-flash-lite-latest")
+DEFAULT_IMAGE_MODEL     = os.getenv("AVALAI_IMAGE_MODEL", "gemini-flash-lite-latest")
 
 def _resolve_api_key(user_api_key: Optional[str] = None) -> str:
     """Returns the user's API key if set, otherwise falls back to .env AVALAI_API_KEY."""
@@ -143,12 +145,15 @@ def get_content(
     session_description: Optional[str] = None,
     session_learning_objectives: Optional[List[str]] = None,
     session_key_concepts: Optional[List[str]] = None,
+    source_context: Optional[str] = None,
+    source_mode: Optional[str] = "ai",
     api_key: Optional[str] = None,
     content_model: Optional[str] = None
 ) -> str:
     """
     Writes comprehensive, rich Markdown text for an individual syllabus session.
-    Provides detailed context to ensure consistency.
+    When `source_context` is provided, grounds the generated lesson in the user's own source material
+    according to `source_mode` ("strict_source" or "enriched_source").
     """
     # 1. Build compact outline: chapter titles + session titles only (no per-session details)
     detailed_outline_str = ""
@@ -199,10 +204,26 @@ Course Context/Description:
 
 Course Outline (titles only for context):
 {outline_context}
-"""
+{source_material_block}"""
+
+    has_source = bool(source_context and source_context.strip())
+    if has_source:
+        selected_system_prompt = (
+            prompts.SOURCE_CONTENT_GENERATOR_STRICT_PROMPT
+            if source_mode == "strict_source"
+            else prompts.SOURCE_CONTENT_GENERATOR_ENRICHED_PROMPT
+        )
+        source_material_block = (
+            f"\n\n=== [SOURCE MATERIAL PROVIDED BY USER — PRIMARY REFERENCE] ===\n"
+            f"{source_context.strip()}\n"
+            f"=== [END OF SOURCE MATERIAL] ===\n"
+        )
+    else:
+        selected_system_prompt = prompts.CONTENT_GENERATOR_PROMPT
+        source_material_block = ""
 
     prompt_template = ChatPromptTemplate.from_messages([
-        ("system", prompts.CONTENT_GENERATOR_PROMPT),
+        ("system", selected_system_prompt),
         ("human", user_prompt_template),
     ])
     
@@ -216,6 +237,7 @@ Course Outline (titles only for context):
         "course_details_str": course_details_str,
         "course_desc": course_description,
         "outline_context": detailed_outline_str,
+        "source_material_block": source_material_block,
         "user_info": user_info or "Not provided"
     }
     
@@ -226,7 +248,7 @@ Course Outline (titles only for context):
     if isinstance(content, list):
         content = "".join([c["text"] if isinstance(c, dict) and "text" in c else str(c) for c in content])
 
-    rendered_system_prompt = prompts.CONTENT_GENERATOR_PROMPT.format(
+    rendered_system_prompt = selected_system_prompt.format(
         user_info=user_info or "Not provided"
     )
     rendered_user_prompt = user_prompt_template.format(**invoke_args)
@@ -926,7 +948,7 @@ def chat_course_generator(
             is_complete=False,
             chat_response="متأسفانه در پردازش پیام خطایی رخ داد. لطفاً دوباره پیام خود را ارسال کنید.",
             course_data=None,
-            conversation_summary=current_summary,
+            conversation_summary=conversation_summary or "",
             profile=accumulated_profile
         )
         
@@ -954,6 +976,7 @@ def chat_coach_stream(
     coach_model: Optional[str] = None,
     action: Optional[str] = None,
     personalization_context: Optional[str] = None,
+    source_material_context: str = "",
     images: Optional[List[str]] = None,
     audio: Optional[List[str]] = None
 ) -> Generator[str, None, None]:
@@ -1008,11 +1031,23 @@ def chat_coach_stream(
             + session_content_str[-1800:]
         )
 
+    source_block = ""
+    if source_material_context and source_material_context.strip():
+        trimmed_src = source_material_context.strip()
+        if len(trimmed_src) > 6000:
+            trimmed_src = trimmed_src[:6000] + "\n[...]"
+        source_block = (
+            "\n[ORIGINAL USER SOURCE MATERIAL FOR THIS SESSION]:\n"
+            "Use this original source material alongside the generated lesson content to answer detailed questions accurately.\n"
+            f"{trimmed_src}\n"
+        )
+
     system_prompt = prompts.SMART_COACH_SYSTEM_PROMPT.format(
         course_details_context=course_details_str,
         outline_context=outline_context,
         current_session_title=current_session_title,
         current_session_content=session_content_str,
+        source_material_context=source_block,
         chat_summary_context=f"\n[PREVIOUS CONVERSATION SUMMARY]:\n{chat_summary}\n" if chat_summary else "",
         user_info=user_info,
         semantic_memory_context=semantic_memory_context
@@ -1321,6 +1356,7 @@ def generate_session_quiz(
     learning_objectives: Optional[List[str]] = None,
     key_concepts: Optional[List[str]] = None,
     num_questions: int = 5,
+    previous_questions: Optional[List[str]] = None,
     api_key: Optional[str] = None,
     content_model: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
@@ -1340,14 +1376,26 @@ def generate_session_quiz(
     objectives_str = ", ".join(learning_objectives) if learning_objectives else "Not provided"
     concepts_str = ", ".join(key_concepts) if key_concepts else "Not provided"
 
+    prev_block = ""
+    if previous_questions:
+        cleaned_prev = [q.strip() for q in previous_questions if q and q.strip()][:15]
+        if cleaned_prev:
+            prev_list = "\n".join([f"- {q}" for q in cleaned_prev])
+            prev_block = (
+                "\n\nPreviously asked questions (DO NOT repeat or paraphrase these; "
+                "generate completely new questions testing other parts/angles of the lesson):\n"
+                f"{prev_list}"
+            )
+
     system_prompt = prompts.SESSION_QUIZ_SYSTEM_PROMPT.format(num_questions=num_questions)
     user_prompt = (
         f"Course Title: {course_title}\n"
         f"Session Title: {session_title}\n"
         f"Learning Objectives: {objectives_str}\n"
         f"Key Concepts: {concepts_str}\n\n"
-        f"--- Lesson Content ---\n{content_snippet}\n\n"
-        f"Generate exactly {num_questions} multiple-choice questions now."
+        f"--- Lesson Content ---\n{content_snippet}"
+        f"{prev_block}\n\n"
+        f"Generate exactly {num_questions} distinct multiple-choice questions now."
     )
 
     llm = get_content_llm(api_key, content_model)
@@ -1392,4 +1440,152 @@ def generate_session_quiz(
     logger.log_success(f"Generated {len(normalized)} quiz questions for '{session_title}'")
     logger.log_process_end("Session Quiz Generation", time.time() - start_time)
     return normalized
+
+
+# ==========================================
+# 6. SOURCE-GROUNDED COURSE OUTLINE GENERATOR
+# ==========================================
+
+def _format_chunks_for_prompt(chunks: List[Dict[str, Any]]) -> str:
+    parts: List[str] = []
+    for ch in chunks:
+        idx = ch["chunk_index"]
+        heading = ch.get("heading") or f"بخش {idx + 1}"
+        src = ch.get("source_name") or "منبع"
+        parts.append(f"[CHUNK_{idx}] (منبع: {src} | عنوان بخش: {heading})\n{ch['content']}")
+    return "\n\n====================\n\n".join(parts)
+
+
+def generate_outline_from_source(
+    chunks: List[Dict[str, Any]],
+    source_mode: str = "strict_source",
+    level: Optional[str] = None,
+    duration_sessions: Optional[int] = None,
+    learning_style: Optional[str] = None,
+    custom_instructions: Optional[str] = None,
+    user_info: str = "",
+    api_key: Optional[str] = None,
+    content_model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Analyzes numbered chunks extracted from user-provided source files/text and generates
+    a complete structured course outline where every session is mapped to exact chunk indices.
+    Automatically uses direct full-context mode for normal documents (<= 36k chars) and
+    indexed Map-Reduce summarization for large books/notes (> 36k chars).
+    """
+    if not chunks:
+        raise ValueError("هیچ محتوای متنی معتبری برای تحلیل وجود ندارد.")
+
+    logger.log_process_start("Source Course Outline Generation", f"Analyzing {len(chunks)} chunks (mode: {source_mode})")
+    start_time = time.time()
+
+    total_chars = sum(c.get("char_count", len(c.get("content", ""))) for c in chunks)
+    DIRECT_CHAR_THRESHOLD = 36_000
+    strategy = "direct"
+
+    llm = get_content_llm(api_key, content_model)
+
+    if total_chars <= DIRECT_CHAR_THRESHOLD:
+        material_for_outline = _format_chunks_for_prompt(chunks)
+    else:
+        strategy = "map_reduce"
+        logger.log_info(f"Large source detected ({total_chars} chars). Running indexed Map-Reduce summarization...")
+        batch_summaries: List[str] = []
+        current_batch: List[Dict[str, Any]] = []
+        current_batch_chars = 0
+        BATCH_LIMIT = 18_000
+
+        def summarize_batch(batch_items: List[Dict[str, Any]]):
+            batch_text = _format_chunks_for_prompt(batch_items)
+            msg = [
+                SystemMessage(content=prompts.SOURCE_CHUNK_BATCH_SUMMARY_PROMPT),
+                HumanMessage(content=f"Summarize each chunk below while preserving exact [CHUNK_i] tags:\n\n{batch_text}"),
+            ]
+            res = llm.invoke(msg)
+            txt = res.content
+            if isinstance(txt, list):
+                txt = "".join([c["text"] if isinstance(c, dict) and "text" in c else str(c) for c in txt])
+            return (txt or "").strip()
+
+        for ch in chunks:
+            ch_len = ch.get("char_count", len(ch.get("content", "")))
+            if current_batch and current_batch_chars + ch_len > BATCH_LIMIT:
+                batch_summaries.append(summarize_batch(current_batch))
+                current_batch = []
+                current_batch_chars = 0
+            current_batch.append(ch)
+            current_batch_chars += ch_len
+
+        if current_batch:
+            batch_summaries.append(summarize_batch(current_batch))
+
+        material_for_outline = "\n\n".join(batch_summaries)
+
+    level_map = {
+        "beginner": "مقدماتی",
+        "intermediate": "متوسط",
+        "advanced": "پیشرفته",
+        "expert": "پیشرفته",
+        "high_expert": "فوق تخصصی",
+        "default": "انتخاب هوشمند بر اساس متن منبع",
+    }
+    style_map = {
+        "practical": "عملی و پروژه‌محور",
+        "theoretical": "تئوری و مفهومی",
+        "visual": "بصری و ساختاری",
+        "default": "انتخاب هوشمند بر اساس متن منبع",
+    }
+    pref_level = level_map.get((level or "default").lower(), level or "انتخاب هوشمند")
+    pref_duration = f"حدود {duration_sessions} جلسه" if duration_sessions and duration_sessions > 0 else "انتخاب هوشمند متناسب با حجم و بخش‌های منبع"
+    pref_style = style_map.get((learning_style or "default").lower(), learning_style or "انتخاب هوشمند")
+    mode_desc = (
+        "وفادار به منبع (Strict — فقط مباحث داخل منبع بدون افزودن موضوعات خارج از متن)"
+        if source_mode == "strict_source"
+        else "منبع‌محور همراه با تکمیل آموزشی (Enriched — ستون فقرات کاملاً از منبع با مثال و تمرین تکمیلی)"
+    )
+
+    system_prompt = prompts.SOURCE_OUTLINE_GENERATOR_PROMPT.format(
+        source_mode_desc=mode_desc,
+        selected_level=pref_level,
+        selected_duration=pref_duration,
+        selected_learning_style=pref_style,
+        custom_instructions=(custom_instructions or "ندارد").strip(),
+        user_info=user_info or "Not provided",
+    )
+
+    user_prompt = (
+        f"Total source chunks: {len(chunks)} (valid chunk indices: 0 to {len(chunks) - 1}).\n"
+        f"Analyze the source material below and build the complete structured course outline, mapping every session to its exact `source_chunk_indices`.\n\n"
+        f"{material_for_outline}"
+    )
+
+    structured_llm = llm.with_structured_output(SourceCourseGenerationSchema, method="function_calling")
+    result: SourceCourseGenerationSchema = structured_llm.invoke([
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=user_prompt),
+    ])
+
+    logger.log_ai_call(
+        step_name="Source Course Outline Generation",
+        model_name=_get_model_name(llm),
+        system_prompt=system_prompt,
+        user_input=user_prompt[:2500],
+        result=result.model_dump_json(indent=2) if result else "None",
+    )
+
+    course_dict = result.model_dump()
+    course_dict["chapters"] = ensure_full_chunk_coverage(course_dict.get("chapters", []), len(chunks))
+
+    total_sessions = sum(len(ch.get("sessions", [])) for ch in course_dict.get("chapters", []))
+    logger.log_success(
+        f"Source outline generated: '{course_dict.get('title')}' "
+        f"({len(course_dict.get('chapters', []))} chapters, {total_sessions} sessions, strategy={strategy})"
+    )
+    logger.log_process_end("Source Course Outline Generation", time.time() - start_time)
+
+    return {
+        "course_data": course_dict,
+        "strategy": strategy,
+        "total_sessions": total_sessions,
+    }
 

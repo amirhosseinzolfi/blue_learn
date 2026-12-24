@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app import models, database
 from app.logger import logger
 from app.schemas import GlobalCourseOut, CourseOut, CourseRatingRequest
+from app.services.quiz_gate_service import get_course_quiz_gate_map
+from app.api.endpoints.media import serialize_item_media
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -92,6 +94,7 @@ def _serialize_global_course(course: models.Course, db: Session, current_user_id
                 "chapter_id": item.chapter_id,
                 "description": item.description,
                 "order": item.order,
+                "media": serialize_item_media(item),
             }
             for item in sorted(course.items, key=lambda x: x.order)
         ]
@@ -234,7 +237,7 @@ def publish_course(
     db.commit()
     db.refresh(course)
     logger.log_success(f"Course {course_id} published globally by user {current_user.id}")
-    return _serialize_course_out(course)
+    return _serialize_course_out(course, db)
 
 
 @router.post("/courses/{course_id}/unpublish", response_model=CourseOut)
@@ -257,7 +260,7 @@ def unpublish_course(
     db.commit()
     db.refresh(course)
     logger.log_info(f"Course {course_id} unpublished by user {current_user.id}")
-    return _serialize_course_out(course)
+    return _serialize_course_out(course, db)
 
 
 @router.post("/global-courses/{course_id}/enroll", response_model=GlobalCourseOut)
@@ -314,11 +317,37 @@ def enroll_global_course(
         cover_image=source.cover_image,
         is_published=False,
         published_at=None,
-        source_course_id=source.id
+        source_course_id=source.id,
+        source_mode=source.source_mode or "ai"
     )
     db.add(cloned_course)
     db.commit()
     db.refresh(cloned_course)
+
+    # Clone CourseSource & CourseSourceChunk records if this is a source-grounded course
+    source_id_map = {}
+    for src_doc in source.sources:
+        cloned_doc = models.CourseSource(
+            course_id=cloned_course.id,
+            filename=src_doc.filename,
+            source_type=src_doc.source_type,
+            raw_text=src_doc.raw_text,
+            char_count=src_doc.char_count,
+        )
+        db.add(cloned_doc)
+        db.flush()
+        source_id_map[src_doc.id] = cloned_doc.id
+
+    for src_chunk in source.source_chunks:
+        db.add(models.CourseSourceChunk(
+            course_id=cloned_course.id,
+            source_id=source_id_map.get(src_chunk.source_id),
+            chunk_index=src_chunk.chunk_index,
+            source_name=src_chunk.source_name,
+            heading=src_chunk.heading,
+            content=src_chunk.content,
+            char_count=src_chunk.char_count,
+        ))
 
     # Clone outline items in raw first-time state (no content, no progress)
     order = 0
@@ -336,9 +365,25 @@ def enroll_global_course(
             is_completed=False,
             content=None,
             study_time=0,
-            completed_at=None
+            completed_at=None,
+            source_chunk_ids=item.source_chunk_ids
         )
         db.add(cloned_item)
+        db.flush()
+
+        # Clone all SessionMedia attached to this session so enrolled users see every video & image
+        for m_idx, src_media in enumerate(sorted(item.media or [], key=lambda m: (m.order or 0, m.id))):
+            db.add(models.SessionMedia(
+                course_id=cloned_course.id,
+                item_id=cloned_item.id,
+                media_type=src_media.media_type,
+                title=src_media.title,
+                caption=src_media.caption,
+                url=src_media.url,
+                original_url=src_media.original_url,
+                position=src_media.position or "top",
+                order=m_idx,
+            ))
         order += 1
 
     # Record enrollment for the guard + count
@@ -356,11 +401,12 @@ def enroll_global_course(
     return _serialize_global_course(source, db, current_user.id)
 
 
-def _serialize_course_out(course: models.Course) -> dict:
+def _serialize_course_out(course: models.Course, db: Session) -> dict:
     """Serialize a Course (with items) into the full CourseOut payload.
     Mirrors the construction used in app/api/endpoints/courses.py."""
     completed = [i for i in course.items if i.is_completed]
     progress = (len(completed) / len(course.items) * 100) if course.items else 0
+    gate_map = get_course_quiz_gate_map(db, course.user_id, course.items)
 
     def _parse_list(raw):
         try:
@@ -370,6 +416,7 @@ def _serialize_course_out(course: models.Course) -> dict:
 
     items_with_parsed_json = []
     for item in sorted(course.items, key=lambda x: x.order):
+        g = gate_map.get(item.id, {})
         items_with_parsed_json.append({
             "id": item.id,
             "session_id": item.session_id,
@@ -382,7 +429,11 @@ def _serialize_course_out(course: models.Course) -> dict:
             "order": item.order,
             "is_completed": item.is_completed,
             "content": item.content,
-            "study_time": item.study_time
+            "study_time": item.study_time,
+            "is_locked": g.get("is_locked", False),
+            "quiz_passed": g.get("quiz_passed", False),
+            "best_quiz_score": g.get("best_quiz_score"),
+            "media": serialize_item_media(item),
         })
 
     return {
@@ -405,5 +456,6 @@ def _serialize_course_out(course: models.Course) -> dict:
         "is_published": course.is_published,
         "published_at": course.published_at.isoformat() if course.published_at else None,
         "source_course_id": course.source_course_id,
+        "source_mode": course.source_mode or "ai",
         "items": items_with_parsed_json
     }

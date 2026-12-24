@@ -1,3 +1,4 @@
+import datetime
 import os
 import random
 from typing import List
@@ -10,6 +11,13 @@ from app.schemas import CourseCreate, CourseOut, CourseUpdate, CourseOutlineUpda
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
 from app.services.settings_service import resolve_user_ai_config
+from app.services.source_ingestion_service import build_source_context_for_item
+from app.services.quiz_gate_service import get_course_quiz_gate_map
+from app.api.endpoints.media import (
+    serialize_item_media,
+    sync_item_media_to_enrolled_clones,
+    cleanup_unreferenced_media_file,
+)
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -27,6 +35,7 @@ def create_course(
     import json
     
     # 1. Save Course to DB
+    publish_now = bool(course.is_published)
     db_course = models.Course(
         user_id=current_user.id,
         title=course.title,
@@ -41,13 +50,15 @@ def create_course(
         course_goal=course.course_goal,
         learning_outcomes=json.dumps(course.learning_outcomes),
         prerequisites=json.dumps(course.prerequisites),
-        color=course.color or "purple"
+        color=course.color or "purple",
+        is_published=publish_now,
+        published_at=datetime.datetime.utcnow() if publish_now else None,
     )
     db.add(db_course)
     db.commit()
     db.refresh(db_course)
 
-    # 2. Save Outline Items to DB
+    # 2. Save Outline Items & Attached Session Media to DB
     order = 0
     for chapter in course.chapters:
         for session in chapter.sessions:
@@ -66,6 +77,22 @@ def create_course(
                 study_time=0
             )
             db.add(db_item)
+            db.flush()
+
+            for m_idx, m in enumerate(session.media or []):
+                if not m.url:
+                    continue
+                db.add(models.SessionMedia(
+                    course_id=db_course.id,
+                    item_id=db_item.id,
+                    media_type=m.media_type if m.media_type in ("image", "video", "embed") else "image",
+                    title=(m.title or "").strip() or None,
+                    caption=(m.caption or "").strip() or None,
+                    url=m.url.strip(),
+                    original_url=m.original_url,
+                    position=m.position if m.position in ("top", "bottom") else "top",
+                    order=m_idx,
+                ))
             order += 1
 
     db.commit()
@@ -122,8 +149,10 @@ def create_course(
     progress = (len(completed) / len(db_course.items) * 100) if db_course.items else 0
     
     # Parse JSON fields for items
+    gate_map = get_course_quiz_gate_map(db, current_user.id, db_course.items)
     items_with_parsed_json = []
     for item in sorted(db_course.items, key=lambda x: x.order):
+        g = gate_map.get(item.id, {})
         item_dict = {
             "id": item.id,
             "session_id": item.session_id,
@@ -136,7 +165,11 @@ def create_course(
             "order": item.order,
             "is_completed": item.is_completed,
             "content": item.content,
-            "study_time": item.study_time
+            "study_time": item.study_time,
+            "is_locked": g.get("is_locked", False),
+            "quiz_passed": g.get("quiz_passed", False),
+            "best_quiz_score": g.get("best_quiz_score"),
+            "media": serialize_item_media(item),
         }
         items_with_parsed_json.append(item_dict)
     
@@ -160,6 +193,7 @@ def create_course(
         "is_published": db_course.is_published,
         "published_at": db_course.published_at.isoformat() if db_course.published_at else None,
         "source_course_id": db_course.source_course_id,
+        "source_mode": db_course.source_mode or "ai",
         "items": items_with_parsed_json
     }
 
@@ -177,8 +211,10 @@ def list_courses(
         progress = (len(completed) / len(course.items) * 100) if course.items else 0
         
         # Parse JSON fields for items
+        gate_map = get_course_quiz_gate_map(db, current_user.id, course.items)
         items_with_parsed_json = []
         for item in sorted(course.items, key=lambda x: x.order):
+            g = gate_map.get(item.id, {})
             item_dict = {
                 "id": item.id,
                 "session_id": item.session_id,
@@ -191,7 +227,11 @@ def list_courses(
                 "order": item.order,
                 "is_completed": item.is_completed,
                 "content": item.content,
-                "study_time": item.study_time
+                "study_time": item.study_time,
+                "is_locked": g.get("is_locked", False),
+                "quiz_passed": g.get("quiz_passed", False),
+                "best_quiz_score": g.get("best_quiz_score"),
+                "media": serialize_item_media(item),
             }
             items_with_parsed_json.append(item_dict)
 
@@ -215,6 +255,7 @@ def list_courses(
             "is_published": course.is_published,
             "published_at": course.published_at.isoformat() if course.published_at else None,
             "source_course_id": course.source_course_id,
+            "source_mode": course.source_mode or "ai",
             "items": items_with_parsed_json
         })
     return results
@@ -238,8 +279,10 @@ def get_course(
     progress = (len(completed) / len(course.items) * 100) if course.items else 0
     
     # Parse JSON fields for items
+    gate_map = get_course_quiz_gate_map(db, current_user.id, course.items)
     items_with_parsed_json = []
     for item in sorted(course.items, key=lambda x: x.order):
+        g = gate_map.get(item.id, {})
         item_dict = {
             "id": item.id,
             "session_id": item.session_id,
@@ -252,7 +295,11 @@ def get_course(
             "order": item.order,
             "is_completed": item.is_completed,
             "content": item.content,
-            "study_time": item.study_time
+            "study_time": item.study_time,
+            "is_locked": g.get("is_locked", False),
+            "quiz_passed": g.get("quiz_passed", False),
+            "best_quiz_score": g.get("best_quiz_score"),
+            "media": serialize_item_media(item),
         }
         items_with_parsed_json.append(item_dict)
     
@@ -276,6 +323,7 @@ def get_course(
         "is_published": course.is_published,
         "published_at": course.published_at.isoformat() if course.published_at else None,
         "source_course_id": course.source_course_id,
+        "source_mode": course.source_mode or "ai",
         "items": items_with_parsed_json
     }
 
@@ -317,6 +365,9 @@ def update_course(
         course.prerequisites = json.dumps(update_data.prerequisites)
     if update_data.color is not None:
         course.color = update_data.color
+    if update_data.is_published is not None and course.source_course_id is None:
+        course.is_published = bool(update_data.is_published)
+        course.published_at = datetime.datetime.utcnow() if course.is_published else None
 
     db.commit()
     db.refresh(course)
@@ -341,7 +392,9 @@ def update_course_outline(
         raise HTTPException(status_code=404, detail="Course not found")
 
     existing_items = {item.id: item for item in course.items}
+    old_media_urls = [m.url for m in (course.media or [])]
     kept_ids = set()
+    touched_items = []
     order = 0
     for chapter in outline.chapters:
         for session in chapter.sessions:
@@ -356,8 +409,9 @@ def update_course_outline(
                 item.key_concepts = json.dumps(session.key_concepts)
                 item.order = order
                 kept_ids.add(item.id)
+                target_item = item
             else:
-                db.add(models.OutlineItem(
+                target_item = models.OutlineItem(
                     course_id=course.id,
                     session_id=session.session_id,
                     chapter=chapter.title,
@@ -370,22 +424,51 @@ def update_course_outline(
                     is_completed=False,
                     content=None,
                     study_time=0
-                ))
+                )
+                db.add(target_item)
+                db.flush()
+
+            if session.media is not None:
+                db.query(models.SessionMedia).filter(models.SessionMedia.item_id == target_item.id).delete()
+                for m_idx, m in enumerate(session.media):
+                    if not m.url:
+                        continue
+                    db.add(models.SessionMedia(
+                        course_id=course.id,
+                        item_id=target_item.id,
+                        media_type=m.media_type if m.media_type in ("image", "video", "embed") else "image",
+                        title=(m.title or "").strip() or None,
+                        caption=(m.caption or "").strip() or None,
+                        url=m.url.strip(),
+                        original_url=m.original_url,
+                        position=m.position if m.position in ("top", "bottom") else "top",
+                        order=m_idx,
+                    ))
+                touched_items.append(target_item)
             order += 1
 
     for item_id, item in existing_items.items():
         if item_id not in kept_ids:
+            db.query(models.SessionMedia).filter(models.SessionMedia.item_id == item_id).delete()
             db.delete(item)
 
     course.sessions = order
+    db.flush()
+    for t_item in touched_items:
+        db.refresh(t_item)
+        sync_item_media_to_enrolled_clones(db, course, t_item)
     db.commit()
+    for url in set(old_media_urls):
+        cleanup_unreferenced_media_file(db, url)
     db.refresh(course)
     logger.log_success(f"Updated outline for course {course_id} ({order} sessions)")
 
     completed = [i for i in course.items if i.is_completed]
     progress = (len(completed) / len(course.items) * 100) if course.items else 0
+    gate_map = get_course_quiz_gate_map(db, current_user.id, course.items)
     items_with_parsed_json = []
     for item in sorted(course.items, key=lambda x: x.order):
+        g = gate_map.get(item.id, {})
         items_with_parsed_json.append({
             "id": item.id,
             "session_id": item.session_id,
@@ -398,7 +481,11 @@ def update_course_outline(
             "order": item.order,
             "is_completed": item.is_completed,
             "content": item.content,
-            "study_time": item.study_time
+            "study_time": item.study_time,
+            "is_locked": g.get("is_locked", False),
+            "quiz_passed": g.get("quiz_passed", False),
+            "best_quiz_score": g.get("best_quiz_score"),
+            "media": serialize_item_media(item),
         })
 
     return {
@@ -421,6 +508,7 @@ def update_course_outline(
         "is_published": course.is_published,
         "published_at": course.published_at.isoformat() if course.published_at else None,
         "source_course_id": course.source_course_id,
+        "source_mode": course.source_mode or "ai",
         "items": items_with_parsed_json
     }
 
@@ -468,11 +556,17 @@ def delete_course(
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
     
+    media_urls = [m.url for m in db.query(models.SessionMedia).filter(models.SessionMedia.course_id == course_id).all()]
+    db.query(models.SessionMedia).filter(models.SessionMedia.course_id == course_id).delete()
     db.query(models.QuizAttempt).filter(models.QuizAttempt.course_id == course_id).delete()
     db.query(models.SessionQuiz).filter(models.SessionQuiz.course_id == course_id).delete()
+    db.query(models.CourseSourceChunk).filter(models.CourseSourceChunk.course_id == course_id).delete()
+    db.query(models.CourseSource).filter(models.CourseSource.course_id == course_id).delete()
     db.query(models.OutlineItem).filter(models.OutlineItem.course_id == course_id).delete()
     db.delete(course)
     db.commit()
+    for url in set(media_urls):
+        cleanup_unreferenced_media_file(db, url)
     logger.log_info(f"Deleted course ID: {course_id}")
     return {"status": "success"}
 
@@ -492,9 +586,10 @@ def generate_random_micro(
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
 
-    remaining_items = [i for i in course.items if not i.is_completed]
+    gate_map = get_course_quiz_gate_map(db, current_user.id, course.items)
+    remaining_items = [i for i in course.items if not i.is_completed and not gate_map.get(i.id, {}).get("is_locked", False)]
     if not remaining_items:
-        raise HTTPException(status_code=400, detail="Course already completed")
+        raise HTTPException(status_code=400, detail="هیچ جلسه باز و ناتمامی برای تولید وجود ندارد. ابتدا آزمون جلسه فعلی را با نمره حداقل ۷۰٪ قبول شوید.")
 
     selected_item = random.choice(remaining_items)
     full_outline = [i.title for i in sorted(course.items, key=lambda x: x.order)]
@@ -547,6 +642,8 @@ def generate_random_micro(
     except Exception:
         selected_kc = []
 
+    source_context = build_source_context_for_item(db, selected_item)
+
     content = agent_service.get_content(
         subject=course.title,
         item_title=selected_item.title,
@@ -562,6 +659,8 @@ def generate_random_micro(
         session_description=selected_item.description,
         session_learning_objectives=selected_lo,
         session_key_concepts=selected_kc,
+        source_context=source_context,
+        source_mode=course.source_mode or "ai",
         api_key=user_api_key,
         content_model=user_content_model
     )
