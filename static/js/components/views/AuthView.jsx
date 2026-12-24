@@ -8,6 +8,9 @@ function AuthView({ onAuthSuccess }) {
     const [age, setAge] = React.useState('');
     const [jobEducation, setJobEducation] = React.useState('');
     const [department, setDepartment] = React.useState('');
+    const [role, setRole] = React.useState('user');
+    const [organizationName, setOrganizationName] = React.useState('');
+    const [adminUsername, setAdminUsername] = React.useState('');
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState('');
     const [showPassword, setShowPassword] = React.useState(false);
@@ -20,6 +23,9 @@ function AuthView({ onAuthSuccess }) {
             setAge('');
             setJobEducation('');
             setDepartment('');
+            setRole('user');
+            setOrganizationName('');
+            setAdminUsername('');
         }
     }, [isLogin]);
 
@@ -36,11 +42,15 @@ function AuthView({ onAuthSuccess }) {
                 setError('لطفاً نام و نام خانوادگی خود را وارد کنید.');
                 return;
             }
-            if (!age.trim()) {
+            if (role === 'admin' && !organizationName.trim()) {
+                setError('لطفاً نام شرکت، سازمان یا آموزشگاه خود را وارد کنید.');
+                return;
+            }
+            if (role === 'user' && !age.trim()) {
                 setError('لطفاً سن خود را وارد کنید.');
                 return;
             }
-            if (!department) {
+            if (role === 'user' && !department) {
                 setError('لطفاً دپارتمان خود را انتخاب کنید.');
                 return;
             }
@@ -52,15 +62,19 @@ function AuthView({ onAuthSuccess }) {
             if (isLogin) {
                 res = await api.login(username.trim(), password);
             } else {
-                res = await api.register(username.trim(), password, fullName.trim(), age.trim(), jobEducation.trim(), department);
+                res = await api.register(
+                    username.trim(), password, fullName.trim(), age.trim(),
+                    jobEducation.trim(), department, role, organizationName.trim(), adminUsername.trim()
+                );
             }
             
             localStorage.setItem('token', res.token);
             localStorage.setItem('username', res.username);
             localStorage.setItem('userId', res.id);
+            localStorage.setItem('userRole', res.role || 'user');
             
             if (onAuthSuccess) {
-                onAuthSuccess(res.token, res.username);
+                onAuthSuccess(res.token, res.username, res.role || 'user');
             }
         } catch (err) {
             console.error(err);
@@ -112,6 +126,24 @@ function AuthView({ onAuthSuccess }) {
 
                     {/* Form Fields */}
                     <form onSubmit={handleSubmit} className="space-y-5">
+                        {!isLogin && (
+                            <div className="grid grid-cols-2 gap-2 bg-dark-lightest/30 p-1.5 rounded-2xl border border-white/[0.04]">
+                                <button
+                                    type="button"
+                                    onClick={() => setRole('user')}
+                                    className={`py-2.5 rounded-xl text-xs font-bold transition-all ${role === 'user' ? 'bg-primary/20 text-primary border border-primary/30' : 'text-slate-400 hover:text-slate-200'}`}
+                                >
+                                    حساب یادگیرنده (کاربر)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setRole('admin')}
+                                    className={`py-2.5 rounded-xl text-xs font-bold transition-all ${role === 'admin' ? 'bg-primary/20 text-primary border border-primary/30' : 'text-slate-400 hover:text-slate-200'}`}
+                                >
+                                    حساب سازمان / مدرس (ادمین)
+                                </button>
+                            </div>
+                        )}
                         <div className={isLogin ? 'space-y-5' : 'grid grid-cols-1 sm:grid-cols-2 gap-4'}>
                         {/* Username */}
                         <div className="group">
@@ -248,11 +280,42 @@ function AuthView({ onAuthSuccess }) {
                                         />
                                     </div>
                                 </div>
+                                {/* Organization Name (for Admin) OR Org Invite Code (for User) */}
+                                {role === 'admin' ? (
+                                    <div className="group sm:col-span-2 animate-in slide-in-from-top-2 duration-300">
+                                        <label className="block text-[13px] font-medium text-slate-400 mb-2 group-focus-within:text-primary transition-colors pr-1">
+                                            نام شرکت، سازمان یا آموزشگاه
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={organizationName}
+                                            onChange={(e) => setOrganizationName(e.target.value)}
+                                            placeholder="مثال: شرکت کارانسا یا دبیرستان علامه"
+                                            className="w-full bg-dark-lightest/30 hover:bg-dark-lightest/45 border border-white/[0.03] focus:bg-dark-lightest/65 focus:border-primary/40 rounded-2xl px-5 py-3 text-[14px] text-white focus:outline-none focus:ring-4 focus:ring-primary/10 transition-all placeholder:text-slate-600/70 text-right"
+                                            dir="rtl"
+                                        />
+                                    </div>
+                                ) : (
+                                    <div className="group sm:col-span-2 animate-in slide-in-from-top-2 duration-300">
+                                        <label className="block text-[13px] font-medium text-slate-400 mb-2 group-focus-within:text-primary transition-colors pr-1 flex items-center justify-between">
+                                            <span>شناسه سازمان / مدرس (برای عضویت در پنل سازمان)</span>
+                                            <span className="text-[10px] text-slate-500 font-normal">اختیاری</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={adminUsername}
+                                            onChange={(e) => setAdminUsername(e.target.value)}
+                                            placeholder="نام کاربری ادمین سازمان یا مدرس (مثال: admin)"
+                                            className="w-full bg-dark-lightest/30 hover:bg-dark-lightest/45 border border-white/[0.03] focus:bg-dark-lightest/65 focus:border-primary/40 rounded-2xl px-5 py-3 text-[14px] text-white focus:outline-none focus:ring-4 focus:ring-primary/10 transition-all placeholder:text-slate-600/70"
+                                            dir="ltr"
+                                        />
+                                    </div>
+                                )}
                             </React.Fragment>
                         )}
                         </div>
 
-                        {!isLogin && (
+                        {!isLogin && role === 'user' && (
                             <div className="pt-1 animate-in slide-in-from-top-2 duration-300">
                                 <DepartmentPicker
                                     value={department}

@@ -331,6 +331,7 @@ class CourseOut(BaseModel):
     published_at: Optional[str] = None
     source_course_id: Optional[int] = None
     source_mode: Optional[str] = "ai"
+    assigned_by_admin_id: Optional[int] = None
     items: List[OutlineItemOut]
 
     class Config:

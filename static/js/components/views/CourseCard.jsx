@@ -1,6 +1,6 @@
 // Course list grid card
 function CourseCard({ course, onSelect, onEdit, onDelete, onTogglePublish, onCopyCourse, activeMenu, setActiveMenu, menuRef }) {
-    const { Trophy, MoreVertical, Settings, Trash2, BarChart, BookOpen, Globe, X, Copy } = window.Icons;
+    const { Trophy, MoreVertical, Settings, Trash2, BarChart, BookOpen, Globe, X, Copy, Shield } = window.Icons;
     const c = getCourseColor(course.color);
     return (
         <div onClick={() => onSelect(course.id)}
@@ -14,6 +14,11 @@ function CourseCard({ course, onSelect, onEdit, onDelete, onTogglePublish, onCop
             {course.is_published && (
                 <div className="absolute top-4 left-4 z-10 flex items-center gap-1.5 bg-primary/20 border border-primary/30 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-bold text-primary">
                     <Globe size={11} /> منتشر شده
+                </div>
+            )}
+            {!course.is_published && course.assigned_by_admin_id && (
+                <div className="absolute top-4 left-4 z-10 flex items-center gap-1.5 bg-amber-500/15 border border-amber-500/30 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-bold text-amber-300">
+                    <Shield size={11} /> دوره اختصاصی
                 </div>
             )}
             <div className="flex justify-between items-start mb-4">

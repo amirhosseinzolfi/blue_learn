@@ -49,6 +49,7 @@ function App() {
     // ── State ──────────────────────────────────────────────────────────────
     const [token, setToken] = useState(() => localStorage.getItem('token') || null);
     const [currentUser, setCurrentUser] = useState(() => localStorage.getItem('username') || null);
+    const [userRole, setUserRole] = useState(() => localStorage.getItem('userRole') || 'user');
     const [courses, setCourses] = useState([]);
     const [coursesLoading, setCoursesLoading] = useState(true);
     const [selectedCourse, setSelectedCourse] = useState(null);
@@ -119,8 +120,10 @@ function App() {
         localStorage.removeItem('token');
         localStorage.removeItem('username');
         localStorage.removeItem('userId');
+        localStorage.removeItem('userRole');
         setToken(null);
         setCurrentUser(null);
+        setUserRole('user');
         setCourses([]);
         setSelectedCourse(null);
         setViewingItem(null);
@@ -165,6 +168,12 @@ function App() {
     const loadInitialData = () => {
         fetchCourses(); fetchStats(); fetchInsights();
         api.fetchSettings().then(applySettingsPayload).catch(console.error);
+        api.fetchMe().then(me => {
+            if (me?.role) {
+                setUserRole(me.role);
+                localStorage.setItem('userRole', me.role);
+            }
+        }).catch(console.error);
         const todayKey = new Date().toISOString().split('T')[0];
         const stored = localStorage.getItem(`daily_courses_${todayKey}`);
         stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
@@ -782,7 +791,7 @@ function App() {
 
     // ── Render ─────────────────────────────────────────────────────────────
     if (!token) {
-        return <AuthView onAuthSuccess={(t, u) => { setToken(t); setCurrentUser(u); }} />;
+        return <AuthView onAuthSuccess={(t, u, r) => { setToken(t); setCurrentUser(u); setUserRole(r || 'user'); }} />;
     }
 
     return (
@@ -809,7 +818,7 @@ function App() {
                 <div className="absolute bottom-[-10%] left-[-10%] w-[30rem] h-[30rem] bg-indigo-500/10 blur-[120px] rounded-full" />
             </div>
 
-            <Sidebar currentView={currentView} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
+            <Sidebar currentView={currentView} userRole={userRole} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
 
             <main ref={mainScrollRef} className="flex-1 h-screen overflow-y-auto p-4 md:p-8 relative">
                 <div className="max-w-6xl mx-auto pb-12">
@@ -922,6 +931,17 @@ function App() {
                             popupHovered={popupHovered} setPopupHovered={setPopupHovered}
                             fetchStats={fetchStats}
                             showToast={showToast}
+                        />
+                    )}
+                    {currentView === 'ranking' && (
+                        <RankingView showToast={showToast} />
+                    )}
+                    {currentView === 'admin' && userRole === 'admin' && (
+                        <AdminView
+                            showToast={showToast}
+                            onOpenChatModal={openChatModal}
+                            onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)}
+                            onOpenCourseCreateModal={openCourseCreateModal}
                         />
                     )}
                     {currentView === 'settings' && (

@@ -5,15 +5,19 @@ from app.database import Base
 
 class User(Base):
     """
-    User credentials and authentication details.
+    User credentials, role, and organization/admin linkage.
     """
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String, unique=True, index=True, nullable=False)
     password_hash = Column(String, nullable=False)
+    role = Column(String, default="user", nullable=False, index=True)  # "user" | "admin"
+    admin_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    organization_name = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
-    courses = relationship("Course", back_populates="user", cascade="all, delete-orphan")
+    courses = relationship("Course", back_populates="user", foreign_keys="[Course.user_id]", cascade="all, delete-orphan")
     daily_activities = relationship("DailyActivity", back_populates="user", cascade="all, delete-orphan")
     insights = relationship("KnowledgeInsight", back_populates="user", cascade="all, delete-orphan")
     user_settings = relationship("UserSettings", uselist=False, back_populates="user", cascade="all, delete-orphan")
@@ -52,8 +56,10 @@ class Course(Base):
     source_course_id = Column(Integer, ForeignKey("courses.id"), nullable=True, index=True)
     # Content origin mode: "ai" | "strict_source" | "enriched_source"
     source_mode = Column(String, nullable=True, default="ai")
+    # If assigned as a special course by an admin (company/school), stores that admin's user id
+    assigned_by_admin_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
 
-    user = relationship("User", back_populates="courses")
+    user = relationship("User", back_populates="courses", foreign_keys=[user_id])
     items = relationship("OutlineItem", back_populates="course", cascade="all, delete-orphan")
     chat_messages = relationship("CourseChatMessage", back_populates="course", cascade="all, delete-orphan", order_by="CourseChatMessage.id")
     sources = relationship("CourseSource", back_populates="course", cascade="all, delete-orphan")

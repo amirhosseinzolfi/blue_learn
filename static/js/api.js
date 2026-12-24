@@ -21,8 +21,24 @@ const api = {
     delete: (path) => axios.delete(`${API_BASE}${path}`).then(r => r.data),
 
     login:    (username, password) => api.post('/login', { username, password }),
-    register: (username, password, full_name, age, job_education, department = '') => api.post('/register', { username, password, full_name, age, job_education, department }),
+    register: (username, password, full_name, age, job_education, department = '', role = 'user', organization_name = '', admin_username = '') =>
+        api.post('/register', { username, password, full_name, age, job_education, department, role, organization_name, admin_username }),
     fetchMe:  () => api.get('/me'),
+
+    // ── Ranking & Gamification ──
+    fetchRanking: (scope = 'auto') => api.get(`/ranking?scope=${scope}`),
+
+    // ── Admin Panel ──
+    fetchAdminOverview:     () => api.get('/admin/overview'),
+    updateAdminOrg:         (organization_name) => api.patch('/admin/organization', { organization_name }),
+    fetchAdminUsers:        () => api.get('/admin/users'),
+    addAdminUser:           (payload) => api.post('/admin/users', payload),
+    updateAdminUser:        (userId, payload) => api.patch(`/admin/users/${userId}`, payload),
+    removeAdminUser:        (userId, permanent = false) => api.delete(`/admin/users/${userId}?permanent=${permanent}`),
+    fetchAdminUserDetail:   (userId) => api.get(`/admin/users/${userId}/detail`),
+    fetchAdminLeaderboard:  () => api.get('/admin/leaderboard'),
+    fetchAdminCourses:      () => api.get('/admin/courses'),
+    assignAdminCourse:      (payload) => api.post('/admin/courses/assign', payload),
 
     fetchCourses:  () => api.get('/courses/'),
     fetchStats:    () => api.get('/stats'),

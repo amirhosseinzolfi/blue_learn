@@ -98,45 +98,44 @@ def get_current_user(authorization: str = Header(None), db: Session = Depends(ge
         )
     return user
 
-class AuthRequest(BaseModel):
-    username: str
-    password: str
 
-class RegisterRequest(BaseModel):
-    username: str
-    password: str
-    full_name: str
-    age: str
-    job_education: str = ""
-    department: str = ""
+def get_current_admin(current_user: models.User = Depends(get_current_user)) -> models.User:
+    if (current_user.role or "user") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required"
+        )
+    return current_user
 
-@router.post("/register")
-def register(req: RegisterRequest, db: Session = Depends(get_db)):
-    # Clean username check
-    username = req.username.strip()
-    if not username:
-        raise HTTPException(status_code=400, detail="Username cannot be empty")
-    if len(username) < 3:
-        raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
-    if len(req.password) < 4:
-        raise HTTPException(status_code=400, detail="Password must be at least 4 characters")
 
-    existing_user = db.query(models.User).filter(models.User.username == username).first()
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Username is already taken")
+def _serialize_auth_user(user: models.User, db: Session) -> dict:
+    org_name = user.organization_name
+    if not org_name and user.admin_id:
+        admin_obj = db.query(models.User).filter(models.User.id == user.admin_id).first()
+        if admin_obj:
+            org_name = admin_obj.organization_name or admin_obj.username
+    return {
+        "id": user.id,
+        "username": user.username,
+        "role": user.role or "user",
+        "admin_id": user.admin_id,
+        "organization_name": org_name,
+    }
 
-    # Create new user
-    hashed = hash_password(req.password)
-    user = models.User(username=username, password_hash=hashed)
-    db.add(user)
-    db.commit()
-    db.refresh(user)
 
-    # Initialize associated settings and profiles for the user
-    full_name_clean = req.full_name.strip() if req.full_name else username
-    age_clean = req.age.strip() if req.age else ""
-    job_edu_clean = req.job_education.strip() if req.job_education else ""
-    department_clean = req.department.strip() if req.department else ""
+def init_user_records(
+    db: Session,
+    user: models.User,
+    full_name: str = "",
+    age: str = "",
+    job_education: str = "",
+    department: str = "",
+):
+    """Creates default UserSettings, UserProfile, and CognitiveProfile for a newly created user."""
+    full_name_clean = full_name.strip() if full_name else user.username
+    age_clean = age.strip() if age else ""
+    job_edu_clean = job_education.strip() if job_education else ""
+    department_clean = department.strip() if department else ""
 
     from app.services.settings_service import get_default_settings
     defaults = get_default_settings()
@@ -154,7 +153,7 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
         auto_generate_covers=defaults["auto_generate_covers"],
     )
     db.add(settings_obj)
-    
+
     profile_obj = models.UserProfile(
         user_id=user.id,
         name=full_name_clean,
@@ -167,8 +166,7 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     db.add(profile_obj)
     db.commit()
     db.refresh(profile_obj)
-    
-    # Initialize cognitive profile
+
     cog_profile = models.CognitiveProfile(
         user_id=profile_obj.id,
         cognitive_data_json="{}",
@@ -179,8 +177,68 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     db.add(cog_profile)
     db.commit()
 
-    token = create_jwt({"sub": user.username, "id": user.id})
-    return {"token": token, "username": user.username, "id": user.id}
+
+class AuthRequest(BaseModel):
+    username: str
+    password: str
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    password: str
+    full_name: str
+    age: str = ""
+    job_education: str = ""
+    department: str = ""
+    role: str = "user"  # "user" | "admin"
+    organization_name: str = ""
+    admin_username: str = ""
+
+
+@router.post("/register")
+def register(req: RegisterRequest, db: Session = Depends(get_db)):
+    username = req.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Username cannot be empty")
+    if len(username) < 3:
+        raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
+    if len(req.password) < 4:
+        raise HTTPException(status_code=400, detail="Password must be at least 4 characters")
+
+    existing_user = db.query(models.User).filter(models.User.username == username).first()
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Username is already taken")
+
+    role_clean = "admin" if req.role == "admin" else "user"
+    org_clean = req.organization_name.strip() if req.organization_name else None
+    linked_admin_id = None
+
+    if role_clean == "user" and req.admin_username and req.admin_username.strip():
+        admin_user = db.query(models.User).filter(
+            models.User.username == req.admin_username.strip(),
+            models.User.role == "admin"
+        ).first()
+        if not admin_user:
+            raise HTTPException(status_code=400, detail="شناسه سازمان/ادمین وارد شده یافت نشد")
+        linked_admin_id = admin_user.id
+
+    hashed = hash_password(req.password)
+    user = models.User(
+        username=username,
+        password_hash=hashed,
+        role=role_clean,
+        admin_id=linked_admin_id,
+        organization_name=org_clean if role_clean == "admin" else None,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    init_user_records(db, user, req.full_name, req.age, req.job_education, req.department)
+
+    token = create_jwt({"sub": user.username, "id": user.id, "role": user.role})
+    return {"token": token, **_serialize_auth_user(user, db)}
+
 
 @router.post("/login")
 def login(req: AuthRequest, db: Session = Depends(get_db)):
@@ -189,9 +247,14 @@ def login(req: AuthRequest, db: Session = Depends(get_db)):
     if not user or not verify_password(req.password, user.password_hash):
         raise HTTPException(status_code=400, detail="Invalid username or password")
 
-    token = create_jwt({"sub": user.username, "id": user.id})
-    return {"token": token, "username": user.username, "id": user.id}
+    # Ensure profile/settings exist for seeded accounts like admin
+    if not db.query(models.UserProfile).filter(models.UserProfile.user_id == user.id).first():
+        init_user_records(db, user, user.organization_name or user.username)
+
+    token = create_jwt({"sub": user.username, "id": user.id, "role": user.role or "user"})
+    return {"token": token, **_serialize_auth_user(user, db)}
+
 
 @router.get("/me")
-def get_me(current_user: models.User = Depends(get_current_user)):
-    return {"id": current_user.id, "username": current_user.username}
+def get_me(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _serialize_auth_user(current_user, db)

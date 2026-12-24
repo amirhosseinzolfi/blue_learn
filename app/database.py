@@ -186,7 +186,8 @@ def run_migrations():
                 ("is_published", "BOOLEAN DEFAULT 0"),
                 ("published_at", "DATETIME"),
                 ("source_course_id", "INTEGER"),
-                ("source_mode", "VARCHAR DEFAULT 'ai'")
+                ("source_mode", "VARCHAR DEFAULT 'ai'"),
+                ("assigned_by_admin_id", "INTEGER")
             ]
             for col_name, col_type in course_columns:
                 try:
@@ -420,6 +421,37 @@ def run_migrations():
                 conn.commit()
             except Exception:
                 pass
+
+            # User role & admin/organization linkage columns
+            for col_name, col_def in [
+                ("role", "VARCHAR DEFAULT 'user'"),
+                ("admin_id", "INTEGER"),
+                ("organization_name", "VARCHAR"),
+                ("created_at", "DATETIME"),
+            ]:
+                try:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}"))
+                    conn.commit()
+                except Exception:
+                    pass
+            try:
+                conn.execute(text("UPDATE users SET role = 'user' WHERE role IS NULL"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_admin_id ON users (admin_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_role ON users (role)"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Seed default admin account if not exists
+            admin_res = conn.execute(text("SELECT id FROM users WHERE username = 'admin'")).fetchone()
+            if not admin_res:
+                admin_hashed = hash_password("admin")
+                conn.execute(
+                    text("INSERT INTO users (username, password_hash, role, organization_name) VALUES ('admin', :pwd, 'admin', 'سازمان بلو لرن')"),
+                    {"pwd": admin_hashed}
+                )
+                conn.commit()
+                logger.log_success("Created default admin user 'admin' (pass: admin)")
 
             # Seed default user amir and assign existing orphaned records to him
             res = conn.execute(text("SELECT id FROM users WHERE username = 'amir'")).fetchone()

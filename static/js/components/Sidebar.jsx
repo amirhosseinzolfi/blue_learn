@@ -1,6 +1,6 @@
 const { useState, useRef, useEffect } = React;
 const {
-    BookOpen, Layout, Zap, BarChart, Settings, Sparkles, Edit2, FileText
+    BookOpen, Layout, Zap, BarChart, Settings, Sparkles, Edit2, FileText, Trophy, Shield
 } = window.Icons;
 
 // Minimal popover offering the three ways to start a new course: AI-guided, from own content, or hand-authored
@@ -34,11 +34,13 @@ function NewCourseMenu({ open, align, onPickSmart, onPickSource, onPickManual })
     );
 }
 
-function Sidebar({ currentView, onNavigate, onOpenChatModal, onOpenSourceCourseModal, onOpenCourseCreateModal, onLogout }) {
+function Sidebar({ currentView, userRole, onNavigate, onOpenChatModal, onOpenSourceCourseModal, onOpenCourseCreateModal, onLogout }) {
     const navItems = [
         { view: 'courses', icon: Layout, label: 'دوره‌ها' },
         { view: 'micro', icon: Zap, label: 'میکرو دوره‌ها' },
         { view: 'progress', icon: BarChart, label: 'پیشرفت' },
+        { view: 'ranking', icon: Trophy, label: 'رتبه‌بندی' },
+        ...(userRole === 'admin' ? [{ view: 'admin', icon: Shield, label: 'پنل ادمین' }] : []),
         { view: 'settings', icon: Settings, label: 'تنظیمات' },
     ];
 
