@@ -74,8 +74,10 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
     const ungeneratedCount = course.items.filter(i => !(i.content && i.content.trim())).length;
     const isBatchActiveHere = Boolean(batchGenState?.active && batchGenState?.courseId === course.id);
 
-    // Find the next recommended lesson (first unlocked non-completed)
-    const nextRecommended = course.items.find(i => !i.is_completed && !i.is_locked) || course.items.find(i => !i.is_locked);
+    // Find the next recommended lesson (first unlocked session that is not completed/passed)
+    const nextRecommended = course.items.find(i => !i.is_locked && !i.is_completed && !i.quiz_passed)
+        || course.items.find(i => !i.is_locked && !i.quiz_passed)
+        || null;
 
     return (
         <div className={`bg-dark-lighter border ${sColor.classes.border} rounded-[2.5rem] p-6 md:p-12 shadow-[0_0_60px_rgba(0,0,0,0.6)] relative overflow-hidden`}>
@@ -151,9 +153,10 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 relative z-10">
                 {course.items.map((item, idx) => {
                     const isActive = item.id === viewingItem?.id;
-                    const isCompleted = item.is_completed;
                     const isLocked = Boolean(item.is_locked);
-                    const isNext = !isLocked && nextRecommended && item.id === nextRecommended.id;
+                    const hasFailedQuiz = !item.quiz_passed && item.best_quiz_score !== null && item.best_quiz_score !== undefined && item.best_quiz_score < 70;
+                    const isCompleted = !isLocked && !hasFailedQuiz && Boolean(item.is_completed || item.quiz_passed);
+                    const isNext = !isLocked && !isCompleted && Boolean(nextRecommended && item.id === nextRecommended.id);
                     
                     return (
                         <div key={item.id} onClick={() => onItemClick(item)}
@@ -182,27 +185,18 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
                                             ${isLocked ? 'bg-slate-600/40' : isCompleted ? 'bg-green-500/40' : `bg-gradient-to-r ${sColor.classes.from} to-transparent opacity-50`}`} />
                                     </div>
                                     
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2 shrink-0">
                                         {isLocked && (
                                             <div className="bg-slate-800/80 text-slate-400 p-2 rounded-full border border-white/10 flex items-center justify-center" title="قفل‌شده">
                                                 <Lock size={13} />
                                             </div>
                                         )}
-                                        {!isLocked && item.best_quiz_score !== null && item.best_quiz_score !== undefined && (
-                                            <div className={`px-2.5 py-1 rounded-full text-[9px] font-bold border ${
-                                                item.quiz_passed
-                                                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
-                                                    : 'bg-amber-500/15 text-amber-300 border-amber-500/25'
-                                            }`}>
-                                                آزمون: {Math.round(item.best_quiz_score)}%
-                                            </div>
-                                        )}
                                         {isNext && (
-                                            <div className="bg-primary/20 text-primary px-3 py-1 rounded-full text-[9px] font-bold border border-primary/20 flex items-center gap-1.5 animate-bounce-subtle">
+                                            <div className="bg-primary/20 text-primary px-2.5 py-1 rounded-full text-[9.5px] font-bold border border-primary/25 flex items-center gap-1 whitespace-nowrap">
                                                 <Target size={10} /> پیشنهاد بعدی
                                             </div>
                                         )}
-                                        {!isLocked && isCompleted && (
+                                        {isCompleted && (
                                             <div className="bg-green-500/10 text-green-500 p-1.5 rounded-full border border-green-500/20">
                                                 <CheckCircle size={14} />
                                             </div>

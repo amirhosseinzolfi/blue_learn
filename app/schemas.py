@@ -171,7 +171,11 @@ class SettingsSchema(BaseModel):
     education: Optional[str] = None
     department: Optional[str] = None
     background_experience: Optional[str] = None
+    primary_goals: Optional[str] = None
+    interests: Optional[str] = None
     additional_info: Optional[str] = None
+    avatar_url: Optional[str] = None
+    admin_id: Optional[int] = None
 
 
 class SessionMediaCreate(BaseModel):

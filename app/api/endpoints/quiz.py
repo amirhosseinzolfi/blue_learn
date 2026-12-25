@@ -309,56 +309,59 @@ def submit_item_quiz(
         db.flush()
 
     now_utc = datetime.datetime.utcnow()
-    # Update last_tested timestamp on any matching existing KnowledgeNode concepts
-    tested_concepts = set(strong_concepts + weak_concepts)
-    if tested_concepts:
-        existing_nodes = db.query(models.KnowledgeNode).filter(models.KnowledgeNode.user_id == user_profile.id).all()
-        for node in existing_nodes:
-            if node.concept in tested_concepts:
-                node.last_tested = now_utc
+    passed_now = score_percent >= QUIZ_PASS_SCORE
 
-    strong_str = "، ".join(strong_concepts) if strong_concepts else "ندارد"
-    weak_str = "، ".join(weak_concepts) if weak_concepts else "ندارد"
-    missed_detail = " | ".join(missed_summaries[:3]) if missed_summaries else "هیچ پاسخ اشتباهی نداشت."
+    if passed_now:
+        # Update last_tested timestamp on matching concepts only when exam is passed
+        tested_concepts = set(strong_concepts + weak_concepts)
+        if tested_concepts:
+            existing_nodes = db.query(models.KnowledgeNode).filter(models.KnowledgeNode.user_id == user_profile.id).all()
+            for node in existing_nodes:
+                if node.concept in tested_concepts:
+                    node.last_tested = now_utc
 
-    event = models.LearningEventLog(
-        user_id=user_profile.id,
-        event_type="quiz_completed",
-        course_title=item.course.title,
-        session_title=item.title,
-        study_duration_seconds=item.study_time or 0,
-        raw_interaction_text=(
-            f"کاربر آزمون تستی جلسه '{item.title}' از دوره '{item.course.title}' را با نمره {score_percent}% "
-            f"({correct_count} از {total_questions} پاسخ صحیح) به پایان رساند. "
-            f"مفاهیم مسلط (پاسخ درست): [{strong_str}] | "
-            f"مفاهیم نیازمند تمرین (پاسخ غلط): [{weak_str}] | "
-            f"جزئیات اشتباهات: {missed_detail}"
-        ),
-        is_profiled=False,
-    )
-    db.add(event)
+        strong_str = "، ".join(strong_concepts) if strong_concepts else "ندارد"
+        weak_str = "، ".join(weak_concepts) if weak_concepts else "ندارد"
+        missed_detail = " | ".join(missed_summaries[:3]) if missed_summaries else "هیچ پاسخ اشتباهی نداشت."
 
-    # Mark session as completed automatically upon passing the quiz (>= 70%)
-    if score_percent >= QUIZ_PASS_SCORE and not item.is_completed:
-        item.is_completed = True
-        item.completed_at = datetime.datetime.now().isoformat()
+        event = models.LearningEventLog(
+            user_id=user_profile.id,
+            event_type="quiz_completed",
+            course_title=item.course.title,
+            session_title=item.title,
+            study_duration_seconds=item.study_time or 0,
+            raw_interaction_text=(
+                f"کاربر آزمون تستی جلسه '{item.title}' از دوره '{item.course.title}' را با نمره {score_percent}% "
+                f"({correct_count} از {total_questions} پاسخ صحیح) با موفقیت قبول شد. "
+                f"مفاهیم مسلط (پاسخ درست): [{strong_str}] | "
+                f"مفاهیم نیازمند تمرین (پاسخ غلط): [{weak_str}] | "
+                f"جزئیات اشتباهات: {missed_detail}"
+            ),
+            is_profiled=False,
+        )
+        db.add(event)
+
+        # Mark session as completed only upon passing the quiz (>= 70%)
+        if not item.is_completed:
+            item.is_completed = True
+            item.completed_at = datetime.datetime.now().isoformat()
 
     db.commit()
     db.refresh(attempt)
 
-    # Trigger cognitive profiler immediately in background so quiz score updates mastery & cognitive profile
-    background_tasks.add_task(run_profiling_background_task, current_user.id)
-    logger.log_success(
-        f"Quiz submitted by user {current_user.id} for item {item.id}: {score_percent}% ({correct_count}/{total_questions}). Cognitive profiler queued."
-    )
+    if passed_now:
+        # Trigger cognitive profiler only when the user passes the exam
+        background_tasks.add_task(run_profiling_background_task, current_user.id)
+        logger.log_success(
+            f"Quiz passed by user {current_user.id} for item {item.id}: {score_percent}% ({correct_count}/{total_questions}). Session completed & cognitive profiler queued."
+        )
+    else:
+        logger.log_info(
+            f"Quiz failed by user {current_user.id} for item {item.id}: {score_percent}% ({correct_count}/{total_questions}). Session NOT completed and profiler NOT queued."
+        )
 
     summary = _get_item_quiz_summary(db, current_user.id, item.id)
-    passed_now = score_percent >= QUIZ_PASS_SCORE
     passed_ever = (summary["best_score"] is not None and summary["best_score"] >= QUIZ_PASS_SCORE)
-    if passed_ever and not item.is_completed:
-        item.is_completed = True
-        item.completed_at = datetime.datetime.now().isoformat()
-        db.commit()
 
     # Identify next session if this quiz pass unlocked it
     unlocked_next_item_id = None

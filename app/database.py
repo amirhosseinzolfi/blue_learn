@@ -144,7 +144,7 @@ def run_migrations():
                 pass
 
             # User Profiles Columns
-            for col in ["name", "age", "education_level", "department", "background_experience", "primary_goals", "additional_info", "created_at"]:
+            for col in ["name", "age", "education_level", "department", "background_experience", "primary_goals", "interests", "additional_info", "avatar_url", "created_at"]:
                 try:
                     conn.execute(text(f"ALTER TABLE user_profiles ADD COLUMN {col} VARCHAR"))
                     conn.commit()

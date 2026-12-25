@@ -110,6 +110,21 @@ const KARANSA_DEPARTMENTS = [
             </svg>
         ),
     },
+    {
+        id: 'سیستم‌ها و روش‌ها',
+        title: 'سیستم‌ها و روش‌ها',
+        subtitle: 'بهینه‌سازی و مهندسی فرآیندها، مستندسازی، کنترل پروژه، طراحی جریان کار و بهبود بهره‌وری سازمانی',
+        accent: 'text-teal-400 bg-teal-500/10 border-teal-500/20',
+        icon: (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="6" height="6" rx="1" />
+                <rect x="15" y="3" width="6" height="6" rx="1" />
+                <rect x="9" y="15" width="6" height="6" rx="1" />
+                <path d="M6 9v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9" />
+                <line x1="12" y1="14" x2="12" y2="15" />
+            </svg>
+        ),
+    },
 ];
 
 function DepartmentPicker({ value = '', onChange, compact = false, required = false }) {

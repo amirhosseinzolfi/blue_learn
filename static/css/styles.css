@@ -87,3 +87,10 @@ body {
 .animate-bounce-subtle {
     animation: bounce-subtle 2s infinite ease-in-out;
 }
+
+/* Hide default vis-network white browser tooltip in favor of custom glass tooltip */
+div.vis-tooltip {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}

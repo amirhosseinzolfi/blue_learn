@@ -425,43 +425,48 @@ function ItemContent({ item, vColor, studyTimer, isSessionMenuOpen, setIsSession
                             </div>
                         </div>
                         <div>
-                            <button
-                                type="button"
-                                onClick={handleOpenQuiz}
-                                className={`w-full flex items-center justify-center gap-3 text-white py-4 px-5 rounded-2xl font-bold shadow-lg transition-all group ${
-                                    item.is_completed || item.quiz_passed
-                                        ? 'bg-gradient-to-r from-emerald-500/90 to-teal-600/90 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-900/20 hover:shadow-emerald-500/35'
-                                        : 'bg-gradient-to-r from-primary/90 to-indigo-600/90 hover:from-primary hover:to-indigo-500 shadow-primary/20 hover:shadow-primary/40'
-                                }`}
-                            >
-                                {item.is_completed || item.quiz_passed ? (
-                                    <CheckCircle size={20} className="group-hover:scale-110 transition-transform shrink-0" />
-                                ) : (
-                                    <Sparkles size={20} className="group-hover:rotate-12 transition-transform shrink-0" />
-                                )}
-                                <span>
-                                    {item.is_completed || item.quiz_passed
-                                        ? 'آزمون تستی جلسه (تکمیل‌شده)'
-                                        : 'آزمون تستی جلسه و تایید یادگیری'}
-                                </span>
-                                {quizSummary && quizSummary.best_score !== null && quizSummary.best_score !== undefined ? (
-                                    <span className={`text-xs font-extrabold border px-2.5 py-0.5 rounded-full ${
-                                        quizSummary.best_score >= 70
-                                            ? 'bg-black/20 border-emerald-200/40 text-emerald-50'
-                                            : 'bg-amber-500/25 border-amber-400/40 text-amber-100'
-                                    }`}>
-                                        {Math.round(quizSummary.best_score)}%
-                                    </span>
-                                ) : nextItem && !item.quiz_passed ? (
-                                    <span className="text-[10px] font-bold bg-black/25 border border-white/20 px-2.5 py-0.5 rounded-full">
-                                        شرط تکمیل و جلسه بعد
-                                    </span>
-                                ) : (
-                                    <span className="text-[10px] font-bold bg-black/25 border border-white/20 px-2.5 py-0.5 rounded-full">
-                                        نمره قبولی ۷۰٪+
-                                    </span>
-                                )}
-                            </button>
+                            {(() => {
+                                const bestScore = (quizSummary && quizSummary.best_score !== null && quizSummary.best_score !== undefined)
+                                    ? quizSummary.best_score
+                                    : (item.best_quiz_score !== null && item.best_quiz_score !== undefined ? item.best_quiz_score : null);
+                                const isPassed = Boolean(item.quiz_passed) || (bestScore !== null && bestScore >= 70);
+                                const isFailed = !isPassed && bestScore !== null && bestScore < 70;
+                                return (
+                                    <button
+                                        type="button"
+                                        onClick={handleOpenQuiz}
+                                        className={`w-full flex items-center justify-center gap-3 text-white py-4 px-5 rounded-2xl font-bold shadow-lg transition-all group ${
+                                            isPassed
+                                                ? 'bg-gradient-to-r from-emerald-500/90 to-teal-600/90 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-900/20'
+                                                : isFailed
+                                                    ? 'bg-gradient-to-r from-rose-500/90 to-red-600/90 hover:from-rose-500 hover:to-red-500 shadow-rose-900/25'
+                                                    : 'bg-gradient-to-r from-primary/90 to-indigo-600/90 hover:from-primary hover:to-indigo-500 shadow-primary/20'
+                                        }`}
+                                    >
+                                        {isPassed ? (
+                                            <CheckCircle size={20} className="group-hover:scale-110 transition-transform shrink-0" />
+                                        ) : isFailed ? (
+                                            <RefreshCw size={18} className="group-hover:rotate-90 transition-transform shrink-0" />
+                                        ) : (
+                                            <Sparkles size={20} className="group-hover:rotate-12 transition-transform shrink-0" />
+                                        )}
+                                        <span>
+                                            {isPassed
+                                                ? 'آزمون تستی جلسه (قبول‌شده)'
+                                                : isFailed
+                                                    ? 'آزمون مجدد جلسه'
+                                                    : 'آزمون تستی جلسه و تایید یادگیری'}
+                                        </span>
+                                        {bestScore !== null && (
+                                            <span className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full ${
+                                                isPassed ? 'bg-black/20 text-emerald-50' : 'bg-black/25 text-rose-100'
+                                            }`}>
+                                                {Math.round(bestScore)}%
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })()}
                         </div>
 
                         {isQuizModalOpen && (
@@ -616,6 +621,174 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
                     </div>
                 )}
             </div>
+        </div>
+    );
+}
+
+function CoursesGrid({ courses, currentUser, onSelectCourse, onEditCourse, onDeleteCourse, onTogglePublish, onCopyCourseContent, onOpenGlobalCourses, activeMenu, setActiveMenu, menuRef }) {
+    const storageKey = `course_order_${(currentUser || 'default').trim()}`;
+    const [courseOrder, setCourseOrder] = React.useState(() => {
+        try {
+            const raw = localStorage.getItem(storageKey);
+            return raw ? JSON.parse(raw) : [];
+        } catch {
+            return [];
+        }
+    });
+    const [draggedId, setDraggedId] = React.useState(null);
+    const [dragOverId, setDragOverId] = React.useState(null);
+    const [showCompleted, setShowCompleted] = React.useState(true);
+
+    const orderedCourses = React.useMemo(() => {
+        const idxMap = new Map(courseOrder.map((id, i) => [id, i]));
+        return [...courses].sort((a, b) => {
+            const ia = idxMap.has(a.id) ? idxMap.get(a.id) : 1e6;
+            const ib = idxMap.has(b.id) ? idxMap.get(b.id) : 1e6;
+            return ia - ib;
+        });
+    }, [courses, courseOrder]);
+
+    const inProgressCourses = orderedCourses.filter(c => (c.progress || 0) < 100);
+    const completedCourses = orderedCourses.filter(c => (c.progress || 0) >= 100);
+
+    const handleDrop = (targetId) => {
+        if (draggedId === null || draggedId === targetId) {
+            setDraggedId(null);
+            setDragOverId(null);
+            return;
+        }
+        const ids = orderedCourses.map(c => c.id);
+        const fromIdx = ids.indexOf(draggedId);
+        const toIdx = ids.indexOf(targetId);
+        if (fromIdx === -1 || toIdx === -1) {
+            setDraggedId(null);
+            setDragOverId(null);
+            return;
+        }
+        const next = [...ids];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        setCourseOrder(next);
+        try {
+            localStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {}
+        setDraggedId(null);
+        setDragOverId(null);
+    };
+
+    const renderDraggableCard = (course) => (
+        <div
+            key={course.id}
+            draggable
+            onDragStart={(e) => {
+                setDraggedId(course.id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', String(course.id));
+            }}
+            onDragOver={(e) => {
+                e.preventDefault();
+                if (draggedId !== null && draggedId !== course.id && dragOverId !== course.id) {
+                    setDragOverId(course.id);
+                }
+            }}
+            onDragLeave={() => {
+                if (dragOverId === course.id) setDragOverId(null);
+            }}
+            onDrop={(e) => {
+                e.preventDefault();
+                handleDrop(course.id);
+            }}
+            onDragEnd={() => {
+                setDraggedId(null);
+                setDragOverId(null);
+            }}
+            className={`h-full rounded-[2rem] transition-all duration-200 ${
+                draggedId === course.id ? 'opacity-40 scale-[0.97]' : ''
+            } ${
+                dragOverId === course.id ? 'ring-2 ring-primary/60 scale-[1.01]' : ''
+            }`}
+        >
+            <CourseCard
+                course={course}
+                onSelect={onSelectCourse}
+                onEdit={onEditCourse}
+                onDelete={onDeleteCourse}
+                onTogglePublish={onTogglePublish}
+                onCopyCourse={onCopyCourseContent}
+                activeMenu={activeMenu}
+                setActiveMenu={setActiveMenu}
+                menuRef={menuRef}
+            />
+        </div>
+    );
+
+    return (
+        <div className="space-y-10">
+            {/* In-Progress Courses Section */}
+            <section className="space-y-6">
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-3">
+                        <h2 className="text-2xl font-bold flex items-center gap-3 text-white">
+                            <Layout className="text-primary" size={26} /> دوره‌های در حال یادگیری
+                        </h2>
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-xl bg-primary/15 text-primary">
+                            {inProgressCourses.length}
+                        </span>
+                    </div>
+                    <button
+                        onClick={onOpenGlobalCourses}
+                        className="group flex items-center gap-2 bg-primary/10 hover:bg-primary/20 border border-primary/25 hover:border-primary/50 text-primary px-5 py-2.5 rounded-2xl font-bold text-sm transition-all hover:shadow-[0_0_25px_rgba(168,85,247,0.25)]"
+                    >
+                        <Globe size={18} className="group-hover:rotate-12 transition-transform" />
+                        <span>کاوش دوره‌های عمومی</span>
+                    </button>
+                </div>
+
+                {inProgressCourses.length > 0 ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {inProgressCourses.map(renderDraggableCard)}
+                    </div>
+                ) : (
+                    <div className="py-12 px-6 rounded-[2rem] bg-white/[0.02] border border-dashed border-white/10 text-center space-y-2">
+                        <Trophy size={28} className="mx-auto text-emerald-400/80" />
+                        <p className="text-sm font-bold text-slate-200">همه دوره‌های شما تکمیل شده‌اند!</p>
+                        <p className="text-xs text-slate-500">می‌توانید از دوره‌های عمومی یک دوره جدید انتخاب کنید.</p>
+                    </div>
+                )}
+            </section>
+
+            {/* Completed Courses Separate Section */}
+            {completedCourses.length > 0 && (
+                <section className="space-y-5 pt-6 border-t border-white/[0.06]">
+                    <button
+                        type="button"
+                        onClick={() => setShowCompleted(v => !v)}
+                        className="w-full flex items-center justify-between gap-3 group"
+                    >
+                        <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400">
+                                <Trophy size={16} />
+                            </div>
+                            <h3 className="text-lg font-bold text-slate-200 group-hover:text-white transition-colors">
+                                دوره‌های تکمیل‌شده
+                            </h3>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300">
+                                {completedCourses.length}
+                            </span>
+                        </div>
+                        <ChevronLeft
+                            size={18}
+                            className={`text-slate-500 group-hover:text-slate-300 transition-transform duration-200 ${showCompleted ? '-rotate-90' : ''}`}
+                        />
+                    </button>
+
+                    {showCompleted && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 opacity-95">
+                            {completedCourses.map(renderDraggableCard)}
+                        </div>
+                    )}
+                </section>
+            )}
         </div>
     );
 }
@@ -786,21 +959,19 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
         }
 
         return (
-            <>
-                <div className="flex items-center justify-between gap-4 flex-wrap mb-8">
-                    <h2 className="text-2xl font-bold flex items-center gap-3 text-white"><Layout className="text-primary" size={28} /> دوره‌های شما</h2>
-                    <button
-                        onClick={onOpenGlobalCourses}
-                        className="group flex items-center gap-2 bg-primary/10 hover:bg-primary/20 border border-primary/25 hover:border-primary/50 text-primary px-5 py-2.5 rounded-2xl font-bold text-sm transition-all hover:shadow-[0_0_25px_rgba(168,85,247,0.25)]"
-                    >
-                        <Globe size={18} className="group-hover:rotate-12 transition-transform" />
-                        <span>کاوش دوره‌های عمومی</span>
-                    </button>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {courses.map(course => <CourseCard key={course.id} course={course} onSelect={onSelectCourse} onEdit={onEditCourse} onDelete={onDeleteCourse} onTogglePublish={onTogglePublish} onCopyCourse={onCopyCourseContent} activeMenu={activeMenu} setActiveMenu={setActiveMenu} menuRef={menuRef} />)}
-                </div>
-            </>
+            <CoursesGrid
+                courses={courses}
+                currentUser={currentUser}
+                onSelectCourse={onSelectCourse}
+                onEditCourse={onEditCourse}
+                onDeleteCourse={onDeleteCourse}
+                onTogglePublish={onTogglePublish}
+                onCopyCourseContent={onCopyCourseContent}
+                onOpenGlobalCourses={onOpenGlobalCourses}
+                activeMenu={activeMenu}
+                setActiveMenu={setActiveMenu}
+                menuRef={menuRef}
+            />
         );
     }
 

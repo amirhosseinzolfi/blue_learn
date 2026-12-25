@@ -1,234 +1,794 @@
 const {
     BarChart, Clock, CheckCircle, Trophy, Zap, Bot,
     BookOpen, User, Sparkles, RefreshCw, Loader2,
-    Play, ChevronLeft, X, MoreVertical, Settings, Target
+    Play, ChevronLeft, X, MoreVertical, Settings, Target,
+    Maximize, Minimize, Search
 } = window.Icons;
 
 const Chart = window.ReactApexChart;
 const { useState, useEffect, useCallback, useRef } = window.React;
 
-function ConstellationGraph({ nodes, onNodeSelect, selectedNode }) {
+// ── Mastery palette (Obsidian-style: luminous dots + soft radial glow) ───────
+function masteryTheme(score) {
+    if (score >= 0.7) {
+        return {
+            name: 'تسلط بالا',
+            main: '#34d399',
+            ring: '#6ee7b7',
+            glow: 'rgba(52,211,153,0.55)',
+            halo: 'rgba(16,185,129,0.22)',
+            soft: 'rgba(52,211,153,0.14)',
+            edgeActive: 'rgba(110,231,183,0.88)',
+            grad: 'linear-gradient(90deg, #10b981, #34d399)',
+        };
+    }
+    if (score >= 0.3) {
+        return {
+            name: 'در حال یادگیری',
+            main: '#60a5fa',
+            ring: '#93c5fd',
+            glow: 'rgba(96,165,250,0.55)',
+            halo: 'rgba(59,130,246,0.22)',
+            soft: 'rgba(96,165,250,0.14)',
+            edgeActive: 'rgba(147,197,253,0.88)',
+            grad: 'linear-gradient(90deg, #3b82f6, #38bdf8)',
+        };
+    }
+    return {
+        name: 'مقدماتی',
+        main: '#c084fc',
+        ring: '#e9d5ff',
+        glow: 'rgba(192,132,252,0.55)',
+        halo: 'rgba(168,85,247,0.22)',
+        soft: 'rgba(192,132,252,0.14)',
+        edgeActive: 'rgba(216,180,254,0.88)',
+        grad: 'linear-gradient(90deg, #a855f7, #c084fc)',
+    };
+}
+
+// ── Ultra-Modern Glassmorphic Hover Card for Graph Nodes ─────────────────────
+function GraphNodeTooltip({ info, boxSize }) {
+    if (!info) return null;
+    const { node, x, y, prereqCount = 0, nextCount = 0, connections = 0 } = info;
+    const t = masteryTheme(node.mastery_score);
+    const pct = Math.round((node.mastery_score || 0) * 100);
+    const W = 264;
+    const left = Math.min(Math.max(10, x - W / 2), Math.max(10, boxSize.w - W - 10));
+    const placeBelow = y < 195;
+    const top = placeBelow ? y + 24 : y - 16;
+
+    const diff = node.difficulty_level || 'مقدماتی';
+    const diffStyle = diff === 'پیشرفته'
+        ? 'bg-rose-500/15 text-rose-300'
+        : diff === 'متوسط'
+            ? 'bg-indigo-500/15 text-indigo-300'
+            : 'bg-sky-500/15 text-sky-300';
+
+    return (
+        <div
+            className="absolute z-30 pointer-events-none animate-in fade-in zoom-in-95 duration-150"
+            style={{ left, top, width: W, transform: placeBelow ? 'none' : 'translateY(-100%)', direction: 'rtl' }}
+        >
+            <div className="relative rounded-2xl bg-[#0b0b15]/95 backdrop-blur-2xl p-3.5 shadow-[0_22px_55px_rgba(0,0,0,0.78)] ring-1 ring-white/[0.09] overflow-hidden">
+                {/* Top glowing accent strip */}
+                <div className="absolute top-0 inset-x-0 h-[2px]" style={{ background: t.grad }} />
+
+                {/* Header: Title + Mastery Badge */}
+                <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                            <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-white/[0.05] text-slate-300 truncate max-w-[130px]">
+                                {node.category || 'عمومی'}
+                            </span>
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${diffStyle}`}>
+                                {diff}
+                            </span>
+                        </div>
+                        <p className="text-[13px] font-extrabold text-white leading-snug">{node.concept}</p>
+                    </div>
+                    <div
+                        className="shrink-0 px-2.5 py-1 rounded-xl text-[13px] font-black tabular-nums flex flex-col items-center leading-none"
+                        style={{ color: t.main, background: t.soft }}
+                    >
+                        <span>{pct}%</span>
+                        <span className="text-[8px] font-semibold opacity-80 mt-0.5">تسلط</span>
+                    </div>
+                </div>
+
+                {/* Slim Glowing Progress Bar */}
+                <div className="mt-2.5 h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                    <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${Math.max(4, pct)}%`, background: t.grad, boxShadow: `0 0 10px ${t.glow}` }}
+                    />
+                </div>
+
+                {/* Status & Connections Strip */}
+                <div className="mt-2.5 flex items-center justify-between text-[10px] text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-300">
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ background: t.main, boxShadow: `0 0 6px ${t.main}` }} />
+                        {t.name}
+                    </span>
+                    <span className="text-slate-400">
+                        {prereqCount > 0 || nextCount > 0
+                            ? `${prereqCount} پیش‌نیاز · ${nextCount} وابسته`
+                            : `${connections} پیوند مرتبط`}
+                    </span>
+                </div>
+
+                {/* Key Terms Micro-Pills */}
+                {node.key_terms && node.key_terms.length > 0 && (
+                    <div className="mt-2.5 pt-2 border-t border-white/[0.05] flex flex-wrap gap-1">
+                        {node.key_terms.slice(0, 3).map((k, i) => (
+                            <span key={i} className="text-[9.5px] px-2 py-0.5 rounded-md bg-white/[0.04] text-slate-300">
+                                {k}
+                            </span>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+// ── Obsidian-Style Interactive Knowledge Graph ───────────────────────────────
+function ConstellationGraph({ nodes, onNodeSelect, selectedNode, fullscreen = false, onToggleFullscreen = null }) {
+    const wrapRef = useRef(null);
     const containerRef = useRef(null);
     const networkRef = useRef(null);
     const dataRef = useRef(null);
+    const dragTimerRef = useRef(null);
+    const activeFocusRef = useRef(null);
+    const baseRef = useRef({ nodeStyle: {}, edgeStyle: {}, neighbors: {}, degree: {}, prereqCount: {}, nextCount: {} });
+    const onSelectRef = useRef(onNodeSelect);
+    onSelectRef.current = onNodeSelect;
+    const [hoverInfo, setHoverInfo] = useState(null);
+    const [boxSize, setBoxSize] = useState({ w: 640, h: 420 });
+
+    // Obsidian Local-Focus: illuminate focused node + direct constellation & crisp lines, dim background
+    const applyFocus = useCallback((focusId) => {
+        activeFocusRef.current = focusId || null;
+        const d = dataRef.current;
+        if (!d) return;
+        const { nodeStyle, edgeStyle, neighbors } = baseRef.current;
+        const near = focusId ? new Set([focusId, ...(neighbors[focusId] || [])]) : null;
+        const focusTheme = focusId && nodeStyle[focusId] ? nodeStyle[focusId] : null;
+
+        d.nodes.update(Object.keys(nodeStyle).map(id => {
+            const s = nodeStyle[id];
+            const isCenter = id === focusId;
+            const dim = near && !near.has(id);
+            return {
+                id,
+                color: dim
+                    ? { background: 'rgba(100,116,139,0.14)', border: 'rgba(100,116,139,0.20)' }
+                    : {
+                        background: s.main,
+                        border: isCenter ? '#ffffff' : s.ring,
+                        highlight: { background: s.main, border: '#ffffff' },
+                        hover: { background: s.main, border: '#ffffff' }
+                    },
+                borderWidth: isCenter ? 2.5 : 1.2,
+                shadow: dim
+                    ? { enabled: false }
+                    : { enabled: true, color: s.glow, size: isCenter ? 26 : 13, x: 0, y: 0 },
+                font: {
+                    color: dim ? 'rgba(148,163,184,0.18)' : (isCenter ? '#ffffff' : 'rgba(226,232,240,0.88)'),
+                    size: isCenter ? s.fontSize + 1 : s.fontSize,
+                    face: 'Vazirmatn, Inter, sans-serif',
+                    strokeWidth: 3.5,
+                    strokeColor: '#07070f'
+                }
+            };
+        }));
+
+        d.edges.update(Object.keys(edgeStyle).map(id => {
+            const e = edgeStyle[id];
+            const direct = focusId && (e.from === focusId || e.to === focusId);
+            const activeColor = focusTheme ? focusTheme.edgeActive : e.accent;
+            const color = !focusId ? e.base : (direct ? activeColor : 'rgba(255,255,255,0.02)');
+            return {
+                id,
+                color: { color, highlight: activeColor, hover: activeColor },
+                width: direct ? (e.kind === 'prereq' ? 2.1 : 1.45) : e.width,
+                dashes: e.dashes || false,
+            };
+        }));
+    }, []);
 
     useEffect(() => {
         if (!containerRef.current || !nodes || nodes.length === 0) return;
 
-        // 1. Prepare Nodes and Edges Data
-        const visNodes = [];
-        const visEdges = [];
+        const nodeStyle = {}, edgeStyle = {}, neighbors = {}, degree = {}, prereqCount = {}, nextCount = {};
+        const visNodes = [], visEdges = [];
+        const concepts = new Set(nodes.map(n => n.concept));
+        const addNeighbor = (a, b) => {
+            (neighbors[a] = neighbors[a] || new Set()).add(b);
+            (neighbors[b] = neighbors[b] || new Set()).add(a);
+            degree[a] = (degree[a] || 0) + 1;
+            degree[b] = (degree[b] || 0) + 1;
+        };
 
+        // 1) Primary Prerequisite Edges — taut, luminous Obsidian lines with subtle micro-arrow
         nodes.forEach(n => {
-            const masteryPct = Math.round(n.mastery_score * 100);
-            
-            // Neon glowing colors based on mastery & category
-            let nodeColor = {
-                background: 'rgba(16, 185, 129, 0.15)', // Emerald/Green for high mastery
-                border: '#10b981',
-                highlight: { background: 'rgba(16, 185, 129, 0.35)', border: '#34d399' },
-                hover: { background: 'rgba(16, 185, 129, 0.25)', border: '#34d399' }
-            };
-
-            if (n.mastery_score < 0.3) {
-                // Purple for beginners
-                nodeColor = {
-                    background: 'rgba(168, 85, 247, 0.15)',
-                    border: '#a855f7',
-                    highlight: { background: 'rgba(168, 85, 247, 0.35)', border: '#c084fc' },
-                    hover: { background: 'rgba(168, 85, 247, 0.25)', border: '#c084fc' }
+            (n.prerequisites || []).forEach(pre => {
+                if (!concepts.has(pre) || pre === n.concept) return;
+                const id = `p:${pre}->${n.concept}`;
+                if (edgeStyle[id]) return;
+                edgeStyle[id] = {
+                    from: pre,
+                    to: n.concept,
+                    kind: 'prereq',
+                    base: 'rgba(167,139,250,0.34)',
+                    accent: '#ddd6fe',
+                    width: 1.15,
+                    arrows: { to: { enabled: true, scaleFactor: 0.28, type: 'arrow' } },
+                    dashes: false,
                 };
-            } else if (n.mastery_score < 0.7) {
-                // Blue for intermediates
-                nodeColor = {
-                    background: 'rgba(59, 130, 246, 0.15)',
-                    border: '#3b82f6',
-                    highlight: { background: 'rgba(59, 130, 246, 0.35)', border: '#60a5fa' },
-                    hover: { background: 'rgba(59, 130, 246, 0.25)', border: '#60a5fa' }
-                };
-            }
-
-            // Sizing scales with mastery
-            const size = 18 + n.mastery_score * 18;
-
-            visNodes.push({
-                id: n.concept,
-                label: n.concept,
-                title: `${n.concept} (${n.category}) - ${masteryPct}% تسلط`,
-                value: n.mastery_score,
-                size: size,
-                color: nodeColor,
-                font: {
-                    color: '#e2e8f0',
-                    face: 'Vazirmatn, Inter, sans-serif',
-                    size: 11,
-                    bold: { color: '#ffffff', size: 12, face: 'Vazirmatn' }
-                },
-                shadow: {
-                    enabled: true,
-                    color: nodeColor.border,
-                    size: 12,
-                    x: 0,
-                    y: 0
-                },
-                borderWidth: 2,
-                borderWidthSelected: 4,
-                shape: 'dot'
+                prereqCount[n.concept] = (prereqCount[n.concept] || 0) + 1;
+                nextCount[pre] = (nextCount[pre] || 0) + 1;
+                addNeighbor(pre, n.concept);
             });
+        });
 
-            // Create connections (prerequisites)
-            if (n.prerequisites && Array.isArray(n.prerequisites)) {
-                n.prerequisites.forEach(prereq => {
-                    const exists = nodes.some(x => x.concept === prereq);
-                    if (exists) {
-                        visEdges.push({
-                            id: `${prereq}-${n.concept}`,
-                            from: prereq,
-                            to: n.concept,
-                            arrows: {
-                                to: { enabled: true, scaleFactor: 0.4 }
-                            },
-                            color: {
-                                color: 'rgba(255, 255, 255, 0.08)',
-                                highlight: '#10b981',
-                                hover: '#34d399'
-                            },
-                            width: 1.5,
-                            selectionWidth: 3.5,
-                            smooth: {
-                                type: 'curvedCCW',
-                                roundness: 0.15
-                            }
-                        });
-                    }
-                });
+        // 2) Subtle Obsidian Constellation Threads (same-category hub links so clusters form organic constellations)
+        const byCat = {};
+        nodes.forEach(n => {
+            const cat = n.category || '-';
+            (byCat[cat] = byCat[cat] || []).push(n);
+        });
+        Object.values(byCat).forEach(list => {
+            if (list.length < 2) return;
+            // Sort by mastery descending so the strongest concept in a category acts as a natural hub
+            const sorted = [...list].sort((a, b) => (b.mastery_score || 0) - (a.mastery_score || 0));
+            const hub = sorted[0].concept;
+            for (let i = 1; i < sorted.length; i++) {
+                const target = sorted[i].concept;
+                if (edgeStyle[`p:${hub}->${target}`] || edgeStyle[`p:${target}->${hub}`]) continue;
+                const id = `c:${hub}~${target}`;
+                edgeStyle[id] = {
+                    from: hub,
+                    to: target,
+                    kind: 'cluster',
+                    base: 'rgba(148,163,184,0.13)',
+                    accent: 'rgba(203,213,225,0.75)',
+                    width: 0.75,
+                    arrows: { to: { enabled: false } },
+                    dashes: false,
+                };
+                addNeighbor(hub, target);
             }
         });
 
-        // Initialize vis datasets
+        nodes.forEach(n => {
+            const t = masteryTheme(n.mastery_score);
+            const deg = degree[n.concept] || 0;
+            const baseSize = fullscreen ? 7.5 : 6.5;
+            const size = baseSize + (n.mastery_score || 0) * 9.5 + Math.min(deg, 7) * 1.25;
+            const fontSize = fullscreen ? 12 : 11;
+            nodeStyle[n.concept] = {
+                main: t.main,
+                ring: t.ring,
+                glow: t.glow,
+                halo: t.halo,
+                edgeActive: t.edgeActive,
+                fontSize,
+                size,
+                score: n.mastery_score || 0,
+            };
+            visNodes.push({
+                id: n.concept,
+                label: n.concept,
+                shape: 'dot',
+                size,
+                color: {
+                    background: t.main,
+                    border: t.ring,
+                    highlight: { background: t.main, border: '#ffffff' },
+                    hover: { background: t.main, border: '#ffffff' }
+                },
+                shadow: { enabled: true, color: t.glow, size: 14, x: 0, y: 0 },
+                borderWidth: 1.2,
+                borderWidthSelected: 2.5,
+                font: {
+                    color: 'rgba(226,232,240,0.88)',
+                    size: fontSize,
+                    face: 'Vazirmatn, Inter, sans-serif',
+                    strokeWidth: 3.5,
+                    strokeColor: '#07070f',
+                    vadjust: 2
+                }
+            });
+        });
+
+        Object.entries(edgeStyle).forEach(([id, e]) => {
+            visEdges.push({
+                id,
+                from: e.from,
+                to: e.to,
+                width: e.width,
+                dashes: e.dashes,
+                color: { color: e.base, highlight: e.accent, hover: e.accent },
+                // Taut, nearly-straight Obsidian-style lines
+                smooth: { enabled: true, type: 'continuous', roundness: 0.05 },
+                selectionWidth: 1.6,
+                hoverWidth: 0.7,
+                arrows: e.arrows
+            });
+        });
+
+        baseRef.current = {
+            nodeStyle,
+            edgeStyle,
+            neighbors: Object.fromEntries(Object.entries(neighbors).map(([k, v]) => [k, [...v]])),
+            degree,
+            prereqCount,
+            nextCount,
+        };
         const visNodesSet = new window.vis.DataSet(visNodes);
         const visEdgesSet = new window.vis.DataSet(visEdges);
         dataRef.current = { nodes: visNodesSet, edges: visEdgesSet };
 
-        const options = {
+        const network = new window.vis.Network(containerRef.current, { nodes: visNodesSet, edges: visEdgesSet }, {
             nodes: {
-                scaling: { min: 12, max: 35 }
+                scaling: { label: { enabled: true, min: 9, max: 17, drawThreshold: fullscreen ? 3 : 6, maxVisible: 24 } }
             },
-            edges: {
-                hoverWidth: 2.5
-            },
+            edges: { selectionWidth: 1.5, hoverWidth: 0.7 },
             physics: {
-                solver: 'barnesHut',
-                barnesHut: {
-                    gravitationalConstant: -2800,
-                    centralGravity: 0.25,
-                    springLength: 140,
-                    springConstant: 0.04,
-                    damping: 0.095,
-                    avoidOverlap: 0.95
+                solver: 'forceAtlas2Based',
+                forceAtlas2Based: {
+                    gravitationalConstant: fullscreen ? -52 : -42,
+                    centralGravity: 0.011,
+                    springLength: fullscreen ? 120 : 98,
+                    springConstant: 0.055,
+                    damping: 0.65,
+                    avoidOverlap: 0.75
                 },
-                stabilization: {
-                    enabled: true,
-                    iterations: 100,
-                    fit: true
-                }
+                stabilization: { enabled: true, iterations: 180, fit: true }
             },
             interaction: {
                 hover: true,
+                hoverConnectedEdges: false,
                 zoomView: true,
                 dragView: true,
                 dragNodes: true,
-                tooltipDelay: 200
+                tooltipDelay: 999999,
+                zoomSpeed: 0.75
             }
-        };
-
-        const network = new window.vis.Network(containerRef.current, { nodes: visNodesSet, edges: visEdgesSet }, options);
+        });
         networkRef.current = network;
 
-        // Register Node Click selection
-        network.on("selectNode", (params) => {
-            const nodeId = params.nodes[0];
-            const conceptNode = nodes.find(n => n.concept === nodeId);
-            if (conceptNode) {
-                onNodeSelect(conceptNode);
+        // Custom 2D canvas soft radial halos behind nodes (Obsidian ambient starlight effect)
+        network.on('beforeDrawing', (ctx) => {
+            const focusId = activeFocusRef.current;
+            const near = focusId ? new Set([focusId, ...(baseRef.current.neighbors[focusId] || [])]) : null;
+            const positions = network.getPositions();
+            Object.keys(positions).forEach((id) => {
+                const st = baseRef.current.nodeStyle[id];
+                if (!st) return;
+                if (near && !near.has(id)) return;
+                const pos = positions[id];
+                const isFocused = id === focusId;
+                if (!isFocused && st.score < 0.35) return;
+                const outerR = st.size * (isFocused ? 3.4 : 2.3);
+                const grad = ctx.createRadialGradient(pos.x, pos.y, st.size * 0.3, pos.x, pos.y, outerR);
+                grad.addColorStop(0, isFocused ? st.glow : st.halo);
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.beginPath();
+                ctx.fillStyle = grad;
+                ctx.arc(pos.x, pos.y, outerR, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        });
 
-                // Dynamically highlight direct connecting paths
-                const edgeUpdates = visEdges.map(edge => {
-                    const isDirect = edge.from === nodeId || edge.to === nodeId;
-                    return {
-                        id: edge.id,
-                        color: {
-                            color: isDirect ? '#10b981' : 'rgba(255, 255, 255, 0.02)'
-                        },
-                        width: isDirect ? 3.5 : 1.0
-                    };
-                });
-                visEdgesSet.update(edgeUpdates);
+        network.once('stabilizationIterationsDone', () => {
+            network.setOptions({ physics: { enabled: false } });
+        });
+
+        const showHover = (id) => {
+            const node = nodes.find(n => n.concept === id);
+            if (!node) return;
+            const p = network.canvasToDOM(network.getPosition(id));
+            const r = (visNodesSet.get(id)?.size || 8) * network.getScale();
+            setHoverInfo({
+                node,
+                x: p.x,
+                y: p.y - r,
+                connections: (baseRef.current.neighbors[id] || []).length,
+                prereqCount: baseRef.current.prereqCount[id] || 0,
+                nextCount: baseRef.current.nextCount[id] || 0,
+            });
+            if (!network.getSelectedNodes().length) applyFocus(id);
+            if (containerRef.current) containerRef.current.style.cursor = 'pointer';
+        };
+
+        network.on('hoverNode', e => showHover(e.node));
+        network.on('blurNode', () => {
+            setHoverInfo(null);
+            const sel = network.getSelectedNodes()[0];
+            applyFocus(sel || null);
+            if (containerRef.current) containerRef.current.style.cursor = 'default';
+        });
+        // Tactile Obsidian spring feel when dragging a node, then smooth freeze
+        network.on('dragStart', (params) => {
+            setHoverInfo(null);
+            if (params.nodes && params.nodes.length > 0) {
+                if (dragTimerRef.current) clearTimeout(dragTimerRef.current);
+                network.setOptions({ physics: { enabled: true } });
             }
         });
-
-        network.on("deselectNode", () => {
-            onNodeSelect(null);
-            // Restore default translucent edges
-            const edgeResets = visEdges.map(edge => ({
-                id: edge.id,
-                color: {
-                    color: 'rgba(255, 255, 255, 0.08)'
-                },
-                width: 1.5
-            }));
-            visEdgesSet.update(edgeResets);
+        network.on('dragEnd', (params) => {
+            if (params.nodes && params.nodes.length > 0) {
+                if (dragTimerRef.current) clearTimeout(dragTimerRef.current);
+                dragTimerRef.current = setTimeout(() => {
+                    if (networkRef.current) networkRef.current.setOptions({ physics: { enabled: false } });
+                }, 900);
+            }
         });
+        network.on('zoom', () => setHoverInfo(null));
+        network.on('selectNode', p => {
+            const node = nodes.find(n => n.concept === p.nodes[0]);
+            if (node) {
+                setHoverInfo(null);
+                onSelectRef.current(node);
+                applyFocus(node.concept);
+            }
+        });
+        network.on('deselectNode', () => {
+            onSelectRef.current(null);
+            applyFocus(null);
+        });
+
+        const ro = new ResizeObserver(() => {
+            if (!wrapRef.current) return;
+            const r = wrapRef.current.getBoundingClientRect();
+            setBoxSize({ w: r.width, h: r.height });
+            if (networkRef.current) networkRef.current.redraw();
+        });
+        if (wrapRef.current) ro.observe(wrapRef.current);
 
         return () => {
-            if (networkRef.current) {
-                networkRef.current.destroy();
-                networkRef.current = null;
-            }
+            ro.disconnect();
+            if (dragTimerRef.current) clearTimeout(dragTimerRef.current);
+            if (networkRef.current) { networkRef.current.destroy(); networkRef.current = null; }
         };
-    }, [nodes]);
+    }, [nodes, fullscreen]);
 
-    // Handle focus zoom when selectedNode changes externally (e.g. from sidebar clicks)
+    // Sync external node selection (from sidebar list or prerequisite chips)
     useEffect(() => {
-        if (!networkRef.current || !selectedNode) return;
+        const net = networkRef.current;
+        if (!net) return;
         try {
-            networkRef.current.selectNodes([selectedNode.concept]);
-            networkRef.current.focus(selectedNode.concept, {
-                scale: 1.1,
-                animation: {
-                    duration: 900,
-                    easingFunction: "easeInOutQuad"
-                }
-            });
-
-            // Highlight connections for this programmatically focused node
-            if (dataRef.current && dataRef.current.edges) {
-                const nodeId = selectedNode.concept;
-                const edgeUpdates = [];
-                dataRef.current.edges.forEach(edge => {
-                    const isDirect = edge.from === nodeId || edge.to === nodeId;
-                    edgeUpdates.push({
-                        id: edge.id,
-                        color: {
-                            color: isDirect ? '#10b981' : 'rgba(255, 255, 255, 0.02)'
-                        },
-                        width: isDirect ? 3.5 : 1.0
-                    });
-                });
-                dataRef.current.edges.update(edgeUpdates);
+            if (selectedNode && baseRef.current.nodeStyle[selectedNode.concept]) {
+                net.selectNodes([selectedNode.concept]);
+                net.focus(selectedNode.concept, { scale: fullscreen ? 1.3 : 1.12, animation: { duration: 650, easingFunction: 'easeInOutQuad' } });
+                applyFocus(selectedNode.concept);
+            } else {
+                net.unselectAll();
+                applyFocus(null);
             }
-        } catch (err) {
-            console.warn("Could not focus node in Vis.js graph", err);
-        }
+        } catch (err) { /* ignore transient mount race */ }
     }, [selectedNode]);
 
+    const fit = () => networkRef.current && networkRef.current.fit({ animation: { duration: 550, easingFunction: 'easeInOutQuad' } });
+    const zoom = (f) => {
+        const n = networkRef.current;
+        if (n) n.moveTo({ scale: n.getScale() * f, animation: { duration: 220, easingFunction: 'easeInOutQuad' } });
+    };
+
     return (
-        <div className="w-full h-full min-h-[350px] md:min-h-[420px] rounded-[2rem] border border-white/[0.04] bg-[#080811] relative overflow-hidden shadow-2xl">
-            {/* Ambient background glow dots for a cosmic stellar feel */}
-            <div className="absolute top-1/4 left-1/4 w-64 h-64 bg-indigo-500/[0.06] rounded-full blur-[80px] pointer-events-none" />
-            <div className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-emerald-500/[0.05] rounded-full blur-[80px] pointer-events-none" />
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.01)_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
-            <div ref={containerRef} className="w-full h-full absolute inset-0 bg-transparent z-10" style={{ direction: 'ltr' }} />
+        <div ref={wrapRef} className={`w-full h-full ${fullscreen ? '' : 'min-h-[380px] md:min-h-[450px] rounded-[1.75rem]'} bg-[#07070f] relative overflow-hidden ${fullscreen ? '' : 'ring-1 ring-white/[0.06]'}`}>
+            {/* Deep space Obsidian radial atmosphere + subtle dot matrix */}
+            <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at 25% 20%, rgba(139,92,246,0.11), transparent 55%), radial-gradient(ellipse at 78% 82%, rgba(16,185,129,0.08), transparent 55%)' }} />
+            <div className="absolute inset-0 pointer-events-none opacity-55" style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.05) 1px, transparent 1px)', backgroundSize: '24px 24px' }} />
+
+            <div ref={containerRef} className="w-full h-full absolute inset-0 z-10" style={{ direction: 'ltr' }} />
+
+            <GraphNodeTooltip info={hoverInfo} boxSize={boxSize} />
+
+            {/* Minimal Mastery Legend (Bottom-Left) */}
+            <div className="absolute bottom-3.5 left-3.5 z-20 flex items-center gap-3 bg-[#0e0e1a]/75 backdrop-blur-xl rounded-xl px-3 py-1.5 ring-1 ring-white/[0.07] pointer-events-none">
+                {[['#c084fc', 'مقدماتی'], ['#60a5fa', 'در حال یادگیری'], ['#34d399', 'تسلط بالا']].map(([c, l]) => (
+                    <span key={l} className="inline-flex items-center gap-1.5 text-[10px] font-medium text-slate-300">
+                        <span className="w-2 h-2 rounded-full" style={{ background: c, boxShadow: `0 0 7px ${c}` }} />
+                        {l}
+                    </span>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+// ── Reusable Node Inspector Card (used in both inline sidebar & fullscreen drawer) ──
+function GraphNodeInspector({ selectedNode, allNodes, onSelectNode, onClose, onStartCourse = null }) {
+    if (!selectedNode) return null;
+    const t = masteryTheme(selectedNode.mastery_score);
+    const pct = Math.round((selectedNode.mastery_score || 0) * 100);
+    const diff = selectedNode.difficulty_level || 'مقدماتی';
+    const diffClass = diff === 'پیشرفته'
+        ? 'bg-rose-500/15 text-rose-300'
+        : diff === 'متوسط'
+            ? 'bg-indigo-500/15 text-indigo-300'
+            : 'bg-sky-500/15 text-sky-300';
+
+    // Find dependent next-step concepts that list this node as a prerequisite
+    const dependentNodes = (allNodes || []).filter(n =>
+        Array.isArray(n.prerequisites) && n.prerequisites.includes(selectedNode.concept)
+    );
+
+    return (
+        <div className="flex flex-col h-full justify-between gap-4">
+            <div className="space-y-4 overflow-y-auto custom-scrollbar pr-1">
+                {/* Header */}
+                <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-lg bg-emerald-500/12 text-emerald-300">
+                                {selectedNode.category}
+                            </span>
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${diffClass}`}>
+                                {diff}
+                            </span>
+                        </div>
+                        <h4 className="text-base font-extrabold text-white mt-2 leading-snug">
+                            {selectedNode.concept}
+                        </h4>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="w-7 h-7 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-slate-400 hover:text-white transition-colors shrink-0"
+                        title="بستن جزئیات"
+                    >
+                        <X size={14} />
+                    </button>
+                </div>
+
+                {/* Mastery Progress */}
+                <div className="bg-white/[0.03] p-3.5 rounded-2xl space-y-2">
+                    <div className="flex justify-between items-center">
+                        <span className="text-[11px] text-slate-400 font-semibold">سطح تسلط مفهومی</span>
+                        <span className="text-xs font-black" style={{ color: t.main }}>{pct}% · {t.name}</span>
+                    </div>
+                    <div className="w-full bg-white/[0.06] h-1.5 rounded-full overflow-hidden">
+                        <div
+                            className="h-full rounded-full transition-all duration-700"
+                            style={{ width: `${Math.max(4, pct)}%`, background: t.grad, boxShadow: `0 0 10px ${t.glow}` }}
+                        />
+                    </div>
+                </div>
+
+                {/* Key Terms */}
+                {selectedNode.key_terms && selectedNode.key_terms.length > 0 && (
+                    <div className="space-y-1.5">
+                        <span className="text-[10.5px] text-slate-400 font-bold block">اصطلاحات و مباحث کلیدی</span>
+                        <div className="flex flex-wrap gap-1.5">
+                            {selectedNode.key_terms.map((term, tIdx) => (
+                                <span key={tIdx} className="text-[10.5px] font-medium bg-white/[0.04] text-slate-200 px-2.5 py-1 rounded-lg">
+                                    {term}
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Direct Prerequisites */}
+                <div className="space-y-1.5">
+                    <span className="text-[10.5px] text-slate-400 font-bold block">پیش‌نیازهای مستقیم</span>
+                    {selectedNode.prerequisites && selectedNode.prerequisites.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                            {selectedNode.prerequisites.map((prereq, pIdx) => {
+                                const prereqNode = (allNodes || []).find(n => n.concept === prereq);
+                                return (
+                                    <button
+                                        key={pIdx}
+                                        type="button"
+                                        onClick={() => prereqNode && onSelectNode(prereqNode)}
+                                        disabled={!prereqNode}
+                                        className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all flex items-center gap-1 disabled:opacity-50"
+                                    >
+                                        <span>{prereq}</span>
+                                        {prereqNode && <ChevronLeft size={10} />}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <p className="text-[11px] text-slate-500">مفهوم پایه‌ای (بدون پیش‌نیاز ثبت‌شده)</p>
+                    )}
+                </div>
+
+                {/* Dependent / Unlocked Next Concepts */}
+                {dependentNodes.length > 0 && (
+                    <div className="space-y-1.5">
+                        <span className="text-[10.5px] text-slate-400 font-bold block">مفاهیم وابسته بعدی</span>
+                        <div className="flex flex-wrap gap-1.5">
+                            {dependentNodes.map((dep, dIdx) => (
+                                <button
+                                    key={dIdx}
+                                    type="button"
+                                    onClick={() => onSelectNode(dep)}
+                                    className="bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all flex items-center gap-1"
+                                >
+                                    <span>{dep.concept}</span>
+                                    <ChevronLeft size={10} />
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {/* Footer Action / Coach Advice */}
+            <div className="pt-3 border-t border-white/[0.05] space-y-2.5">
+                <p className="text-[10.5px] text-slate-400 leading-relaxed">
+                    {selectedNode.mastery_score < 0.5
+                        ? `برای ارتقای تسلط در «${selectedNode.concept}»، تمرین عملی و مرور جلسات مرتبط پیشنهاد می‌شود.`
+                        : `تسلط شما بر «${selectedNode.concept}» مناسب است؛ می‌توانید سراغ مفاهیم پیشرفته مرتبط بروید.`}
+                </p>
+                {onStartCourse && (
+                    <button
+                        type="button"
+                        onClick={() => onStartCourse(
+                            `می‌خواهم یک دوره جامع و کاربردی برای تسلط عمیق بر «${selectedNode.concept}» (${selectedNode.category || ''}) یاد بگیرم.`,
+                            selectedNode.mastery_score >= 0.65 ? 'expert' : 'intermediate'
+                        )}
+                        className="w-full py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all"
+                    >
+                        <Sparkles size={12} />
+                        <span>ساخت دوره تخصصی در این مبحث</span>
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+}
+
+// ── Full-Screen Obsidian Knowledge Graph Modal ───────────────────────────────
+function KnowledgeGraphFullscreenModal({ nodes, selectedNode, setSelectedNode, onClose, onStartCourse }) {
+    const [searchQuery, setSearchQuery] = useState('');
+    const [activeCategory, setActiveCategory] = useState('all');
+
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [onClose]);
+
+    const categories = Array.from(new Set((nodes || []).map(n => n.category).filter(Boolean)));
+
+    const visibleNodes = (nodes || []).filter(n => {
+        if (activeCategory !== 'all' && n.category !== activeCategory) return false;
+        return true;
+    });
+
+    const searchMatches = searchQuery.trim()
+        ? visibleNodes.filter(n =>
+            n.concept.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            (n.category || '').toLowerCase().includes(searchQuery.toLowerCase())
+        ).slice(0, 8)
+        : [];
+
+    return (
+        <div className="fixed inset-0 z-[99990] bg-[#07070f] flex flex-col overflow-hidden animate-in fade-in duration-200" dir="rtl">
+            {/* Floating Minimal Top Bar */}
+            <header className="absolute top-4 inset-x-4 z-30 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
+                {/* Brand & Stats */}
+                <div className="pointer-events-auto flex items-center gap-3 bg-[#0e0e1a]/85 backdrop-blur-2xl px-4 py-2.5 rounded-2xl ring-1 ring-white/[0.08] shadow-2xl">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400">
+                        <BookOpen size={16} />
+                    </div>
+                    <div>
+                        <h2 className="text-sm font-extrabold text-white leading-tight">نقشه کهکشانی دانش</h2>
+                        <p className="text-[10.5px] text-slate-400">{visibleNodes.length} مفهوم · نمای تعاملی کامل</p>
+                    </div>
+                </div>
+
+                {/* Search + Category Filter + Close */}
+                <div className="pointer-events-auto flex items-center gap-2 flex-wrap">
+                    {/* Quick Node Search Jump */}
+                    <div className="relative">
+                        <div className="flex items-center bg-[#0e0e1a]/85 backdrop-blur-2xl rounded-2xl ring-1 ring-white/[0.08] px-3 py-2 w-52 sm:w-64 shadow-xl">
+                            <Search size={14} className="text-slate-400 ml-2 shrink-0" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={e => setSearchQuery(e.target.value)}
+                                placeholder="جستجو و پرش به مفهوم..."
+                                className="w-full bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none"
+                            />
+                            {searchQuery && (
+                                <button type="button" onClick={() => setSearchQuery('')} className="text-slate-500 hover:text-white">
+                                    <X size={12} />
+                                </button>
+                            )}
+                        </div>
+                        {searchMatches.length > 0 && (
+                            <div className="absolute top-full mt-2 right-0 w-full bg-[#111120]/95 backdrop-blur-2xl rounded-2xl ring-1 ring-white/[0.09] shadow-2xl overflow-hidden z-50 p-1">
+                                {searchMatches.map((m, idx) => {
+                                    const mt = masteryTheme(m.mastery_score);
+                                    return (
+                                        <button
+                                            key={idx}
+                                            type="button"
+                                            onClick={() => { setSelectedNode(m); setSearchQuery(''); }}
+                                            className="w-full text-right px-3 py-2 rounded-xl hover:bg-white/[0.06] flex items-center justify-between gap-2 text-xs transition-colors"
+                                        >
+                                            <span className="text-slate-200 font-semibold truncate">{m.concept}</span>
+                                            <span className="text-[10px] font-black shrink-0" style={{ color: mt.main }}>
+                                                {Math.round((m.mastery_score || 0) * 100)}%
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Category Filter Dropdown (compact) */}
+                    {categories.length > 1 && (
+                        <select
+                            value={activeCategory}
+                            onChange={e => { setActiveCategory(e.target.value); setSelectedNode(null); }}
+                            className="bg-[#0e0e1a]/85 backdrop-blur-2xl text-xs font-semibold text-slate-200 rounded-2xl ring-1 ring-white/[0.08] px-3 py-2.5 focus:outline-none shadow-xl"
+                        >
+                            <option value="all" className="bg-[#0e0e1a]">همه دسته‌ها ({nodes.length})</option>
+                            {categories.map(cat => (
+                                <option key={cat} value={cat} className="bg-[#0e0e1a]">{cat}</option>
+                            ))}
+                        </select>
+                    )}
+
+                    {selectedNode && (
+                        <button
+                            type="button"
+                            onClick={() => setSelectedNode(null)}
+                            className="bg-[#0e0e1a]/85 backdrop-blur-2xl hover:bg-white/[0.08] text-slate-200 px-3 py-2.5 rounded-2xl ring-1 ring-white/[0.08] text-xs font-bold flex items-center gap-1.5 transition-all shadow-xl"
+                        >
+                            <RefreshCw size={12} />
+                            <span>ریست تمرکز</span>
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        title="بستن نمای تمام‌صفحه (Esc)"
+                        className="w-10 h-10 rounded-2xl bg-[#0e0e1a]/85 backdrop-blur-2xl hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 ring-1 ring-white/[0.08] flex items-center justify-center transition-all shadow-xl"
+                    >
+                        <X size={18} />
+                    </button>
+                </div>
+            </header>
+
+            {/* Full-Bleed Interactive Graph Canvas */}
+            <div className="flex-1 w-full h-full relative">
+                <ConstellationGraph
+                    nodes={visibleNodes}
+                    onNodeSelect={setSelectedNode}
+                    selectedNode={selectedNode}
+                    fullscreen={true}
+                    onToggleFullscreen={onClose}
+                />
+
+                {/* Floating Glass Inspector Drawer on Right when a node is selected */}
+                {selectedNode && (
+                    <aside className="absolute top-20 bottom-5 right-4 z-30 w-[300px] sm:w-[330px] max-h-[calc(100vh-6.5rem)] rounded-3xl bg-[#0d0d18]/92 backdrop-blur-2xl ring-1 ring-white/[0.09] shadow-[0_25px_70px_rgba(0,0,0,0.85)] p-5 overflow-hidden animate-in slide-in-from-right-4 duration-200">
+                        <GraphNodeInspector
+                            selectedNode={selectedNode}
+                            allNodes={nodes}
+                            onSelectNode={setSelectedNode}
+                            onClose={() => setSelectedNode(null)}
+                            onStartCourse={(prompt, lvl) => {
+                                onClose();
+                                if (onStartCourse) onStartCourse(prompt, lvl);
+                            }}
+                        />
+                    </aside>
+                )}
+            </div>
         </div>
     );
 }
@@ -252,6 +812,7 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
     const [isSyncing, setIsSyncing] = useState(false);
     const [selectedNode, setSelectedNode] = useState(null);
     const [nodeSearch, setNodeSearch] = useState('');
+    const [isGraphFullscreen, setIsGraphFullscreen] = useState(false);
     const [isWidgetModalOpen, setIsWidgetModalOpen] = useState(false);
     const [showAllStrengths, setShowAllStrengths] = useState(false);
     const menuRef = useRef(null);
@@ -380,6 +941,29 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
     }, [statOrder]);
 
     const [draggedItem, setDraggedItem] = useState(null);
+    const [dragReadyId, setDragReadyId] = useState(null);
+    const [dragReadyStatIdx, setDragReadyStatIdx] = useState(null);
+    const CHART_RANGES = [7, 14, 30, 90, 365];
+    const [chartRangeDays, setChartRangeDays] = useState(14);
+    const [chartOffsetDays, setChartOffsetDays] = useState(0);
+
+    const zoomChartIn = () => {
+        const idx = CHART_RANGES.indexOf(chartRangeDays);
+        if (idx > 0) setChartRangeDays(CHART_RANGES[idx - 1]);
+    };
+    const zoomChartOut = () => {
+        const idx = CHART_RANGES.indexOf(chartRangeDays);
+        if (idx < CHART_RANGES.length - 1) {
+            const nextRange = CHART_RANGES[idx + 1];
+            setChartRangeDays(nextRange);
+            if (nextRange === 365) setChartOffsetDays(0);
+        }
+    };
+    const panChart = (dir) => {
+        const step = Math.max(3, Math.round(chartRangeDays / 2));
+        const maxOffset = Math.max(0, 365 - chartRangeDays);
+        setChartOffsetDays(prev => Math.min(maxOffset, Math.max(0, prev + dir * step)));
+    };
 
     const handleDropOnCard = (e, targetCol, targetIndex) => {
         e.preventDefault();
@@ -477,11 +1061,15 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
         }
     }, [isResizing, sideWidth]);
 
+    const nowMs = Date.now();
+    const chartMaxMs = nowMs - chartOffsetDays * 86400000;
+    const chartMinMs = chartMaxMs - chartRangeDays * 86400000;
+
     const chartOptions = {
         chart: {
             type: 'area',
             id: 'activity-chart', toolbar: { show: false },
-            zoom: { enabled: true, type: 'x', autoScaleYaxis: true },
+            zoom: { enabled: false },
             fontFamily: 'Vazirmatn, Inter, sans-serif', background: 'transparent',
             events: {
                 dataPointMouseEnter: (event, chartContext, config) => {
@@ -504,27 +1092,32 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
         },
         xaxis: {
             type: 'datetime',
-            min: new Date(Date.now() - 14 * 86400000).getTime(),
-            max: new Date().getTime(),
-            labels: { style: { colors: '#94a3b8' }, formatter: (val, ts) => ts ? new Date(ts).toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' }) : '' },
+            min: chartMinMs,
+            max: chartMaxMs,
+            labels: {
+                style: { colors: '#94a3b8', fontSize: '11px' },
+                formatter: (val, ts) => ts
+                    ? new Date(ts).toLocaleDateString('fa-IR', chartRangeDays >= 180 ? { month: 'short' } : { month: 'short', day: 'numeric' })
+                    : ''
+            },
             axisBorder: { show: false }, axisTicks: { show: false }, crosshairs: { show: false }, tooltip: { enabled: false }
         },
-        yaxis: { labels: { style: { colors: '#94a3b8' } }, crosshairs: { show: true, position: 'back', stroke: { color: '#a855f7', width: 1, dashArray: 4 } } },
+        yaxis: { labels: { style: { colors: '#94a3b8', fontSize: '11px' } }, crosshairs: { show: false } },
         dataLabels: { enabled: false },
         grid: { borderColor: 'rgba(255,255,255,0.05)', strokeDashArray: 4 },
-        stroke: { curve: 'smooth', width: [3, 2], dashArray: [0, 8], colors: ['#a855f7', '#fb7185'] },
+        stroke: { curve: 'smooth', width: [2.5, 2], dashArray: [0, 8], colors: ['#a855f7', '#fb7185'] },
         fill: { 
             type: 'gradient', 
             gradient: { 
                 shadeIntensity: 1, 
                 inverseColors: false, 
-                opacityFrom: 0.55, 
-                opacityTo: 0.05, 
+                opacityFrom: 0.5, 
+                opacityTo: 0.04, 
                 stops: [0, 90, 100] 
             } 
         },
         colors: ['#a855f7', '#fb7185'],
-        markers: { size: [4, 3], colors: ['#a855f7', '#fb7185'], strokeColors: '#1e1e2e', strokeWidth: 2, hover: { size: 6 } },
+        markers: { size: chartRangeDays > 90 ? [2, 1.5] : [4, 3], colors: ['#a855f7', '#fb7185'], strokeColors: '#1e1e2e', strokeWidth: 2, hover: { size: 7 } },
         theme: { mode: 'dark' }, legend: { show: false }, 
         tooltip: { 
             enabled: true, 
@@ -559,31 +1152,121 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
 
     const renderWidgetContent = (id) => {
         switch (id) {
-            case 'chart':
+            case 'chart': {
+                const canZoomIn = CHART_RANGES.indexOf(chartRangeDays) > 0;
+                const canZoomOut = CHART_RANGES.indexOf(chartRangeDays) < CHART_RANGES.length - 1;
+                const maxOffset = Math.max(0, 365 - chartRangeDays);
+                const rangeLabels = { 7: '۷ روز', 14: '۱۴ روز', 30: '۱ ماه', 90: '۳ ماه', 365: 'همه' };
                 return (
-                    <div className="bg-dark-lighter border border-white/[0.05] rounded-[2rem] p-6 shadow-2xl overflow-hidden h-full min-h-[350px]">
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-base font-bold text-white flex items-center gap-2">
-                                <BarChart size={18} className="text-primary" /> تحلیل فعالیت روزانه
-                            </h3>
-                            <div className="flex items-center gap-3">
-                                {[
-                                    { key: 'study', color: 'bg-primary', shadowColor: 'rgba(168,85,247,0.5)', label: 'مطالعه روزانه' },
-                                    { key: 'average', color: 'bg-rose-500', shadowColor: 'rgba(244,63,94,0.5)', label: `میانگین (${avgMins}د)` },
-                                ].map(s => (
-                                    <button key={s.key} onClick={() => setVisibleSeries(p => ({ ...p, [s.key]: !p[s.key] }))}
-                                        className={`flex items-center gap-1.5 transition-all duration-300 ${visibleSeries[s.key] ? 'opacity-100' : 'opacity-30 grayscale'}`}>
-                                        <div className={`w-2.5 h-2.5 rounded-full ${s.color} ${visibleSeries[s.key] ? `shadow-[0_0_8px_${s.shadowColor}]` : ''}`} />
-                                        <span className="text-[10px] text-slate-400 font-bold hover:text-white transition-colors">{s.label}</span>
+                    <div className="bg-dark-lighter border border-white/[0.05] rounded-[2rem] p-5 sm:p-6 shadow-2xl overflow-hidden h-full min-h-[360px]">
+                        <div className="flex flex-col gap-3 mb-4">
+                            {/* Title + Series toggles */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pl-12">
+                                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                                    <BarChart size={18} className="text-primary" /> تحلیل فعالیت روزانه
+                                </h3>
+                                <div className="flex items-center gap-3">
+                                    {[
+                                        { key: 'study', color: 'bg-primary', shadowColor: 'rgba(168,85,247,0.5)', label: 'مطالعه روزانه' },
+                                        { key: 'average', color: 'bg-rose-500', shadowColor: 'rgba(244,63,94,0.5)', label: `میانگین (${avgMins}د)` },
+                                    ].map(s => (
+                                        <button key={s.key} onClick={() => setVisibleSeries(p => ({ ...p, [s.key]: !p[s.key] }))}
+                                            className={`flex items-center gap-1.5 transition-all duration-300 ${visibleSeries[s.key] ? 'opacity-100' : 'opacity-30 grayscale'}`}>
+                                            <div className={`w-2 h-2 rounded-full ${s.color} ${visibleSeries[s.key] ? `shadow-[0_0_8px_${s.shadowColor}]` : ''}`} />
+                                            <span className="text-[10.5px] text-slate-400 font-bold hover:text-white transition-colors">{s.label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Minimal Responsive Zoom & Date Range Bar */}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="inline-flex items-center gap-0.5 bg-white/[0.03] p-1 rounded-xl">
+                                    {CHART_RANGES.map(days => (
+                                        <button
+                                            key={days}
+                                            type="button"
+                                            onClick={() => { setChartRangeDays(days); if (days === 365) setChartOffsetDays(0); }}
+                                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all ${
+                                                chartRangeDays === days
+                                                    ? 'bg-primary/20 text-primary'
+                                                    : 'text-slate-400 hover:text-slate-200'
+                                            }`}
+                                        >
+                                            {rangeLabels[days]}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <div className="flex items-center gap-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setChartOffsetDays(0);
+                                            setChartRangeDays(14);
+                                            if (fetchStats) fetchStats();
+                                        }}
+                                        title="بازگشت به امروز و بروزرسانی"
+                                        className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-xl text-[10.5px] font-bold transition-all ${
+                                            chartOffsetDays === 0 && chartRangeDays === 14
+                                                ? 'bg-white/[0.03] text-slate-400 hover:text-white hover:bg-white/[0.06]'
+                                                : 'bg-primary/15 text-primary hover:bg-primary/25'
+                                        }`}
+                                    >
+                                        <RefreshCw size={12} />
+                                        <span>امروز</span>
                                     </button>
-                                ))}
+                                    {chartRangeDays < 365 && (
+                                        <div className="inline-flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-xl ml-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => panChart(1)}
+                                                disabled={chartOffsetDays >= maxOffset}
+                                                title="روزهای قبل‌تر"
+                                                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-25 transition-all"
+                                            >
+                                                <ChevronRight size={14} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => panChart(-1)}
+                                                disabled={chartOffsetDays <= 0}
+                                                title="روزهای جدیدتر"
+                                                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-25 transition-all"
+                                            >
+                                                <ChevronLeft size={14} />
+                                            </button>
+                                        </div>
+                                    )}
+                                    <div className="inline-flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-xl">
+                                        <button
+                                            type="button"
+                                            onClick={zoomChartOut}
+                                            disabled={!canZoomOut}
+                                            title="کوچک‌نمایی (گسترش بازه زمانی)"
+                                            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-25 transition-all text-sm font-bold leading-none"
+                                        >
+                                            −
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={zoomChartIn}
+                                            disabled={!canZoomIn}
+                                            title="بزرگ‌نمایی (جزئیات بیشتر)"
+                                            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-25 transition-all text-sm font-bold leading-none"
+                                        >
+                                            +
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        <div className="h-[300px] w-full" dir="ltr">
+                        <div className="h-[290px] w-full" dir="ltr">
                             <Chart type="area" options={chartOptions} series={chartSeries} height="100%" />
                         </div>
                     </div>
                 );
+            }
             case 'recent':
                 return (
                     <div className="bg-dark-lighter border border-white/[0.05] rounded-[2rem] p-5 shadow-2xl flex flex-col h-full max-h-[500px]">
@@ -687,69 +1370,68 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
                 
                 // Progress calculations for integrated level road
                 const levelNum = Math.floor((stats.total_study_time || 0) / 3600) + 1;
-                const levelProgress = ((stats.total_study_time || 0) % 3600) / 36; // percentage of current hour progress
+                const levelProgress = ((stats.total_study_time || 0) % 3600) / 36;
                 const minsToNext = Math.max(0, Math.floor((3600 - ((stats.total_study_time || 0) % 3600)) / 60));
-                
+                const activeBadges = badges.filter(b => b.active);
+
                 return (
-                    <div className="bg-dark-lighter border border-indigo-500/20 rounded-[2.5rem] p-7 shadow-2xl relative overflow-hidden h-full">
-                        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500" />
-                        
-                        {/* Combined Header using user's name from user profile card */}
-                        <div className="flex items-center gap-4 mb-4">
-                            <div className="w-12 h-12 bg-primary/20 rounded-full flex items-center justify-center border border-primary/30 shrink-0">
-                                <User size={20} className="text-primary" />
-                            </div>
+                    <div className="bg-dark-lighter border border-indigo-500/15 rounded-[2rem] p-6 shadow-2xl relative overflow-hidden h-full flex flex-col gap-5">
+                        <div className="absolute top-0 left-0 w-full h-0.5 bg-gradient-to-r from-blue-500/70 via-indigo-500/70 to-purple-500/70" />
+
+                        {/* Header: User Identity */}
+                        <div className="flex items-center gap-3.5">
+                            {uInfo.avatar_url ? (
+                                <img src={uInfo.avatar_url} alt={uInfo.name || 'پروفایل'} className="w-12 h-12 rounded-2xl object-cover ring-2 ring-primary/30 shrink-0" />
+                            ) : (
+                                <div className="w-12 h-12 bg-primary/15 rounded-2xl flex items-center justify-center shrink-0">
+                                    <User size={20} className="text-primary" />
+                                </div>
+                            )}
                             <div className="min-w-0 flex-1">
-                                <h3 className="text-base font-bold text-white leading-tight truncate">{uInfo.name || 'کاربر مهمان'}</h3>
-                                <p className="text-[10px] text-slate-400 mt-0.5">پروفایل هوشمند و وضعیت شناختی</p>
+                                <h3 className="text-base font-extrabold text-white leading-tight truncate">{uInfo.name || 'کاربر مهمان'}</h3>
+                                <p className="text-[11px] text-slate-400 mt-0.5">پروفایل هوشمند و تحلیل شناختی</p>
                             </div>
                         </div>
 
-                        {/* Integrated Learning Level Progress Road */}
-                        <div className="mb-5 p-3.5 bg-gradient-to-br from-indigo-950/30 to-purple-950/20 border border-indigo-500/10 rounded-2xl relative overflow-hidden">
-                            <div className="absolute top-0 right-0 w-20 h-20 bg-primary/5 rounded-full blur-xl pointer-events-none" />
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
-                                    <Trophy size={14} className="text-yellow-500" /> سطح {levelNum}
+                        {/* Deep Smart Personality & Learning Analysis (Clean Borderless Markdown) */}
+                        <div className="flex-1">
+                            {!stats.cognitive_profile || !cp.personality_summary ? (
+                                <div className="flex flex-col items-center justify-center py-8 text-center opacity-60">
+                                    <Bot size={32} className="mb-2.5 text-indigo-400" />
+                                    <p className="text-xs text-slate-200 font-bold">در حال تحلیل عمیق شخصیت یادگیری شما...</p>
+                                    <p className="text-[11px] text-slate-500 mt-1">با تکمیل دروس و گفتگو با مربی بلو، تحلیل هوشمند شکل می‌گیرد.</p>
+                                </div>
+                            ) : (
+                                <div className="bg-white/[0.025] rounded-2xl p-4 space-y-2">
+                                    <span className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
+                                        <Sparkles size={13} className="text-primary" />
+                                        <span>تحلیل عمیق شخصیت و یادگیری</span>
+                                    </span>
+                                    <div
+                                        dangerouslySetInnerHTML={{ __html: marked.parse(cp.personality_summary) }}
+                                        className="prose prose-sm prose-invert prose-purple max-w-none prose-p:text-slate-300 prose-p:my-1.5 prose-ul:my-1.5 prose-li:text-slate-300 prose-li:my-0.5 prose-strong:text-white text-[12px] leading-[1.85]"
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Minimal Level Progress Bar — Moved to Bottom of Card */}
+                        <div className="pt-3 border-t border-white/[0.05] space-y-2">
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="font-bold text-slate-200 flex items-center gap-1.5">
+                                    <Trophy size={13} className="text-amber-400" />
+                                    <span>سطح {levelNum}</span>
+                                    <span className="text-[10px] font-medium text-indigo-300/80 bg-indigo-500/10 px-2 py-0.5 rounded-md">جوینده مهارت</span>
                                 </span>
-                                <span className="text-[9px] text-indigo-200/60 font-semibold bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-500/20">جوینده مهار‌ت</span>
+                                <span className="text-[10.5px] text-slate-400">{minsToNext} دقیقه تا سطح بعد</span>
                             </div>
-                            <div className="w-full bg-black/40 h-2 rounded-full overflow-hidden border border-white/5 relative mb-2">
-                                <div 
-                                    className="bg-gradient-to-r from-primary via-indigo-400 to-purple-400 h-full rounded-full transition-all duration-1000 shadow-[0_0_10px_rgba(168,85,247,0.3)]"
-                                    style={{ width: `${levelProgress}%` }}
+                            <div className="w-full bg-white/[0.06] h-1.5 rounded-full overflow-hidden">
+                                <div
+                                    className="bg-gradient-to-l from-primary via-indigo-400 to-purple-400 h-full rounded-full transition-all duration-1000"
+                                    style={{ width: `${Math.max(4, levelProgress)}%` }}
                                 />
                             </div>
-                            <div className="flex justify-between items-center text-[9px] text-slate-400">
-                                <span>تا سطح بعدی:</span>
-                                <span className="font-semibold text-slate-300">{minsToNext} دقیقه مطالعه باقی‌مانده</span>
-                            </div>
                         </div>
-
-                        {!stats.cognitive_profile ? (
-                            <div className="flex flex-col items-center justify-center py-10 text-center opacity-50">
-                                <Bot size={40} className="mb-3 text-indigo-400" />
-                                <p className="text-sm text-white font-bold">در حال یادگیری الگوی ذهنی شما...</p>
-                                <p className="text-xs text-slate-400 mt-2">به تکمیل دروس ادامه دهید.</p>
-                            </div>
-                        ) : (
-                            <div className="space-y-4">
-                                {/* Personality Summary */}
-                                {cp.personality_summary && (
-                                    <div className="bg-indigo-500/5 border border-indigo-500/15 rounded-2xl p-4">
-                                        <p className="text-[10px] text-indigo-400 font-bold mb-2 uppercase tracking-wider">🧠 تحلیل شخصیت یادگیری</p>
-                                        <p className="text-[12px] text-slate-300 leading-relaxed">{cp.personality_summary}</p>
-                                    </div>
-                                )}
-                                {/* Key Metrics Row */}
-                                <div className="grid grid-cols-1 gap-2">
-                                    <div className="bg-white/[0.03] border border-white/[0.05] p-3 rounded-2xl text-center">
-                                        <p className="text-[9px] text-slate-500 mb-1">سرعت یادگیری</p>
-                                        <p className="text-lg font-black text-indigo-400">x{cp.global_learning_velocity?.toFixed(1) || '1.0'}</p>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
                     </div>
                 );
             }
@@ -760,229 +1442,132 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
                 const nodes = stats.knowledge_nodes || [];
                 const filteredNodes = nodes.filter(n => 
                     n.concept.toLowerCase().includes(nodeSearch.toLowerCase()) || 
-                    n.category.toLowerCase().includes(nodeSearch.toLowerCase())
+                    (n.category || '').toLowerCase().includes(nodeSearch.toLowerCase())
                 );
                 
                 return (
-                    <div className="bg-dark-lighter border border-emerald-500/10 rounded-[2.5rem] p-8 shadow-2xl relative overflow-hidden h-full flex flex-col min-h-[550px]">
-                        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-600" />
+                    <div className="bg-dark-lighter border border-emerald-500/15 rounded-[2rem] p-6 sm:p-7 shadow-2xl relative overflow-hidden h-full flex flex-col min-h-[540px]">
+                        <div className="absolute top-0 left-0 w-full h-0.5 bg-gradient-to-r from-emerald-500/80 via-teal-400/80 to-emerald-600/80" />
                         
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                        {/* Header Bar */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pl-12">
                             <div>
-                                <h3 className="text-xl font-bold text-white flex items-center gap-3">
-                                    <BookOpen size={22} className="text-emerald-400" /> نقشه کهکشانی مفاهیم و ارتباطات دانش
+                                <h3 className="text-lg sm:text-xl font-extrabold text-white flex items-center gap-2.5">
+                                    <BookOpen size={20} className="text-emerald-400" />
+                                    <span>نقشه کهکشانی مفاهیم و ارتباطات دانش</span>
                                 </h3>
                                 <p className="text-slate-400 text-xs mt-1">
-                                    تحلیل گراف ارتباطات، پیش‌نیازها و میزان تسلط شما بر مفاهیم آموزشی استخراج شده توسط هوش مصنوعی
+                                    گراف تعاملی پیش‌نیازها، خوشه‌های مفهومی و میزان تسلط شما بر مباحث یادگرفته شده
                                 </p>
                             </div>
                             
-                            {selectedNode && (
-                                <button 
-                                    onClick={() => setSelectedNode(null)} 
-                                    className="bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 self-start sm:self-center"
-                                >
-                                    <X size={14} /> ریست تمرکز گراف
-                                </button>
-                            )}
+                            <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                                {selectedNode && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedNode(null)}
+                                        className="bg-white/[0.04] hover:bg-white/[0.09] text-slate-300 hover:text-white px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
+                                    >
+                                        <RefreshCw size={12} />
+                                        <span>ریست تمرکز</span>
+                                    </button>
+                                )}
+                                {nodes.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsGraphFullscreen(true)}
+                                        className="bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 hover:text-emerald-200 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
+                                        title="باز کردن گراف دانش در نمای تمام‌صفحه"
+                                    >
+                                        <Maximize size={13} />
+                                        <span>تمام‌صفحه</span>
+                                    </button>
+                                )}
+                            </div>
                         </div>
                         
                         {nodes.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center flex-1 text-center py-20 bg-white/[0.01] rounded-[2rem] border border-dashed border-white/5">
-                                <BookOpen size={48} className="mb-4 text-emerald-400/50 animate-pulse" />
+                            <div className="flex flex-col items-center justify-center flex-1 text-center py-20 bg-white/[0.015] rounded-[1.75rem]">
+                                <BookOpen size={44} className="mb-3.5 text-emerald-400/50 animate-pulse" />
                                 <p className="text-sm text-white font-bold">هنوز مهارتی استخراج نشده است</p>
-                                <p className="text-xs text-slate-500 mt-2 max-w-sm leading-relaxed">
-                                    با کامل کردن اولین جلسات و ایجاد دوره‌های جدید، هوش مصنوعی مفاهیم یادگرفته شده و ساختار درختی روابط آن‌ها را در اینجا ترسیم می‌کند.
+                                <p className="text-xs text-slate-500 mt-1.5 max-w-sm leading-relaxed">
+                                    با کامل کردن جلسات و دوره‌ها، هوش مصنوعی مفاهیم و شبکه ارتباطی دانش شما را در اینجا ترسیم می‌کند.
                                 </p>
                             </div>
                         ) : (
-                        <div className="flex-1 flex flex-col lg:flex-row gap-6">
-                            {/* Constellation Network Graph */}
-                            <div className="w-full lg:w-[62%] h-[380px] md:h-[450px] flex flex-col relative group">
-                                <ConstellationGraph 
-                                    nodes={nodes} 
-                                    onNodeSelect={setSelectedNode} 
-                                    selectedNode={selectedNode} 
+                        <div className="flex-1 flex flex-col lg:flex-row gap-5">
+                            {/* Obsidian Constellation Graph */}
+                            <div className="w-full lg:w-[63%] h-[390px] md:h-[460px] flex flex-col relative">
+                                <ConstellationGraph
+                                    nodes={nodes}
+                                    onNodeSelect={setSelectedNode}
+                                    selectedNode={selectedNode}
+                                    fullscreen={false}
+                                    onToggleFullscreen={() => setIsGraphFullscreen(true)}
                                 />
-                                <div className="absolute bottom-4 right-4 bg-black/60 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/5 text-[9px] text-slate-400 pointer-events-none">
-                                    🔍 بزرگ‌نمایی: اسکرول | جابجایی: درگ روی پس‌زمینه
-                                </div>
                             </div>
                             
-                            {/* Contextual Sidebar Dashboard */}
-                            <div className="w-full lg:w-[38%] flex flex-col bg-white/[0.01] border border-white/[0.04] p-5 rounded-[2rem] h-[380px] md:h-[450px] overflow-hidden">
+                            {/* Minimal Contextual Sidebar Dashboard */}
+                            <div className="w-full lg:w-[37%] flex flex-col bg-white/[0.02] p-4 sm:p-5 rounded-[1.75rem] h-[390px] md:h-[460px] overflow-hidden">
                                 {!selectedNode ? (
-                                    // Search & Concept List View
                                     <div className="flex flex-col h-full">
-                                        <div className="relative mb-4">
+                                        <div className="relative mb-3.5">
+                                            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
                                             <input 
                                                 type="text" 
                                                 value={nodeSearch}
                                                 onChange={(e) => setNodeSearch(e.target.value)}
                                                 placeholder="جستجوی مفاهیم و مهارت‌ها..." 
-                                                className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-2 px-3 pl-8 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/50 transition-all font-medium"
+                                                className="w-full bg-white/[0.03] rounded-xl py-2.5 px-3.5 pl-8 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/40 transition-all font-medium"
                                             />
-                                            <div className="absolute left-2.5 top-2.5 text-slate-500">
-                                                🔍
-                                            </div>
                                         </div>
                                         
-                                        <div className="flex-1 overflow-y-auto pr-1 space-y-2 custom-scrollbar">
+                                        <div className="flex-1 overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">
                                             {filteredNodes.length > 0 ? filteredNodes.map((node, idx) => {
-                                                const scorePct = Math.round(node.mastery_score * 100);
-                                                let theme = { text: 'text-purple-400', bg: 'bg-purple-500/10', border: 'border-purple-500/20' };
-                                                if (node.mastery_score >= 70) theme = { text: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/20' };
-                                                else if (node.mastery_score >= 30) theme = { text: 'text-blue-400', bg: 'bg-blue-500/10', border: 'border-blue-500/20' };
-
+                                                const scorePct = Math.round((node.mastery_score || 0) * 100);
+                                                const nt = masteryTheme(node.mastery_score);
                                                 return (
-                                                    <div 
-                                                        key={idx} 
+                                                    <button
+                                                        key={idx}
+                                                        type="button"
                                                         onClick={() => setSelectedNode(node)}
-                                                        className={`p-3 rounded-xl border border-white/[0.03] bg-white/[0.01] hover:bg-white/[0.03] cursor-pointer flex items-center justify-between transition-all duration-300 group hover:scale-[1.01]`}
+                                                        className="w-full text-right p-2.5 rounded-xl bg-white/[0.015] hover:bg-white/[0.05] cursor-pointer flex items-center justify-between transition-all group"
                                                     >
-                                                        <div className="flex flex-col min-w-0 flex-1 pl-3">
-                                                            <span className="text-xs font-bold text-slate-200 group-hover:text-white truncate">{node.concept}</span>
-                                                            <span className="text-[9px] text-slate-500 mt-0.5 truncate">{node.category}</span>
+                                                        <div className="flex items-center gap-2.5 min-w-0 flex-1 pl-2">
+                                                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: nt.main, boxShadow: `0 0 6px ${nt.main}` }} />
+                                                            <div className="flex flex-col min-w-0">
+                                                                <span className="text-xs font-bold text-slate-200 group-hover:text-white truncate">{node.concept}</span>
+                                                                <span className="text-[9.5px] text-slate-500 truncate">{node.category}</span>
+                                                            </div>
                                                         </div>
-                                                        <div className="flex items-center gap-2">
-                                                            <span className={`text-[10px] font-black ${theme.text} ${theme.bg} ${theme.border} border px-2 py-0.5 rounded-lg`}>
+                                                        <div className="flex items-center gap-1.5 shrink-0">
+                                                            <span className="text-[10.5px] font-black px-2 py-0.5 rounded-lg" style={{ color: nt.main, background: nt.soft }}>
                                                                 {scorePct}%
                                                             </span>
-                                                            <ChevronLeft size={12} className="text-slate-600 group-hover:text-slate-400 transition-colors" />
+                                                            <ChevronLeft size={12} className="text-slate-600 group-hover:text-slate-300 transition-colors" />
                                                         </div>
-                                                    </div>
+                                                    </button>
                                                 );
                                             }) : (
-                                                <div className="text-center py-10 opacity-40">
-                                                    <p className="text-xs text-slate-400">مهارتی یافت نشد.</p>
+                                                <div className="text-center py-10 opacity-50">
+                                                    <p className="text-xs text-slate-400">مهارتی با این عبارت یافت نشد.</p>
                                                 </div>
                                             )}
                                         </div>
                                         
-                                        <div className="mt-4 pt-3 border-t border-white/[0.04] text-[10px] text-slate-500 leading-relaxed">
-                                            💡 <strong>راهنما:</strong> برای مشاهده پیش‌نیازها و رشته‌های اتصالی مفاهیم، روی گره‌های دایره‌ای در نقشه کهکشانی کلیک کنید.
+                                        <div className="mt-3 pt-2.5 border-t border-white/[0.04] flex items-center justify-between text-[10px] text-slate-500">
+                                            <span>برای تمرکز روی هر گره کلیک کنید</span>
+                                            <span>{nodes.length} مفهوم</span>
                                         </div>
                                     </div>
                                 ) : (
-                                    // Selected Concept Detailed Dashboard
-                                    <div className="flex flex-col h-full justify-between">
-                                        <div className="space-y-5 overflow-y-auto custom-scrollbar pr-1">
-                                            {/* Header Pill & Name */}
-                                            <div className="flex items-start justify-between gap-3">
-                                                <div className="min-w-0">
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <span className="text-[9px] font-black tracking-wider uppercase px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                                            {selectedNode.category}
-                                                        </span>
-                                                        {(() => {
-                                                            const diff = selectedNode.difficulty_level || "مقدماتی";
-                                                            let diffClass = "bg-sky-500/10 text-sky-400 border-sky-500/20";
-                                                            if (diff === "متوسط") diffClass = "bg-indigo-500/10 text-indigo-400 border-indigo-500/20";
-                                                            else if (diff === "پیشرفته") diffClass = "bg-rose-500/10 text-rose-400 border-rose-500/20";
-                                                            return (
-                                                                <span className={`text-[9px] font-black tracking-wider px-2.5 py-1 rounded-full border ${diffClass}`}>
-                                                                    {diff}
-                                                                </span>
-                                                            );
-                                                        })()}
-                                                    </div>
-                                                    <h4 className="text-lg font-black text-white mt-2 leading-snug drop-shadow-[0_0_8px_rgba(255,255,255,0.1)]">
-                                                        {selectedNode.concept}
-                                                    </h4>
-                                                </div>
-                                                <button 
-                                                    onClick={() => setSelectedNode(null)}
-                                                    className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
-                                                >
-                                                    <X size={14} />
-                                                </button>
-                                            </div>
-
-                                            {/* Mastery Progress Tracker */}
-                                            <div className="bg-white/[0.02] border border-white/[0.03] p-4 rounded-2xl">
-                                                <div className="flex justify-between items-center mb-2">
-                                                    <span className="text-[10px] text-slate-400 font-bold">سطح تسلط مفهومی</span>
-                                                    <span className={`text-xs font-black ${
-                                                        selectedNode.mastery_score >= 0.7 
-                                                            ? 'text-emerald-400' 
-                                                            : selectedNode.mastery_score >= 0.3 
-                                                                ? 'text-blue-400' 
-                                                                : 'text-purple-400'
-                                                    }`}>
-                                                        {Math.round(selectedNode.mastery_score * 100)}%
-                                                    </span>
-                                                </div>
-                                                <div className="w-full bg-black/45 h-2 rounded-full overflow-hidden border border-white/5">
-                                                    <div 
-                                                        className={`h-full rounded-full transition-all duration-700 ${
-                                                            selectedNode.mastery_score >= 0.7 
-                                                                ? 'bg-gradient-to-r from-emerald-500 to-teal-400 shadow-[0_0_10px_rgba(16,185,129,0.5)]' 
-                                                                : selectedNode.mastery_score >= 0.3
-                                                                    ? 'bg-gradient-to-r from-blue-500 to-cyan-400 shadow-[0_0_10px_rgba(59,130,246,0.5)]'
-                                                                    : 'bg-gradient-to-r from-purple-500 to-indigo-400 shadow-[0_0_10px_rgba(168,85,247,0.5)]'
-                                                        }`} 
-                                                        style={{ width: `${selectedNode.mastery_score * 100}%` }} 
-                                                    />
-                                                </div>
-                                            </div>
-
-                                            {/* Key Terms Section */}
-                                            {selectedNode.key_terms && selectedNode.key_terms.length > 0 && (
-                                                <div className="space-y-2">
-                                                    <span className="text-[10px] text-slate-400 font-bold flex items-center gap-1.5">
-                                                        اصطلاحات و مباحث کلیدی
-                                                    </span>
-                                                    <div className="flex flex-wrap gap-1.5">
-                                                        {selectedNode.key_terms.map((term, tIdx) => (
-                                                            <span key={tIdx} className="text-[10px] font-semibold bg-white/[0.02] text-slate-300 border border-white/[0.06] px-2.5 py-1 rounded-lg hover:scale-[1.03] hover:bg-white/[0.05] transition-all cursor-default">
-                                                                {term}
-                                                            </span>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                            )}
-
-                                            {/* Prerequisites Section */}
-                                            <div className="space-y-2">
-                                                <span className="text-[10px] text-slate-400 font-bold flex items-center gap-1.5">
-                                                    🧭 مفاهیم پیش‌نیاز مستقیم
-                                                </span>
-                                                {selectedNode.prerequisites && selectedNode.prerequisites.length > 0 ? (
-                                                    <div className="flex flex-wrap gap-1.5">
-                                                        {selectedNode.prerequisites.map((prereq, pIdx) => {
-                                                            const prereqNode = nodes.find(n => n.concept === prereq);
-                                                            return (
-                                                                <button 
-                                                                    key={pIdx}
-                                                                    onClick={() => prereqNode && setSelectedNode(prereqNode)}
-                                                                    className="bg-emerald-500/5 hover:bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 hover:border-emerald-500/40 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all flex items-center gap-1 active:scale-95"
-                                                                    disabled={!prereqNode}
-                                                                >
-                                                                    <span>{prereq}</span>
-                                                                    {prereqNode && <ChevronLeft size={10} />}
-                                                                </button>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                ) : (
-                                                    <p className="text-[11px] text-slate-500 italic font-medium pr-1">
-                                                        مفهوم پایه‌ای و بنیادی (بدون پیش‌نیاز ثبت شده)
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </div>
-
-                                        {/* Action / Suggestions */}
-                                        <div className="mt-4 pt-4 border-t border-white/[0.04]">
-                                            <div className="bg-emerald-500/5 rounded-xl p-3 border border-emerald-500/10 text-[10px] text-slate-300 leading-relaxed">
-                                                ⚡ <strong>پیشنهاد مربی هوشمند:</strong> 
-                                                {selectedNode.mastery_score < 0.5 
-                                                    ? ` برای افزایش میزان تسلط بر مفهوم «${selectedNode.concept}»، پیشنهاد می‌شود جلسات آموزشی نیمه‌کاره مرتبط با موضوع را مطالعه و تمرین‌های عملی را تکمیل نمایید.`
-                                                    : ` شما تسلط عالی بر «${selectedNode.concept}» دارید! هوش مصنوعی پیشنهاد می‌کند از این مفهوم در پروژه‌های بزرگ‌تر استفاده کرده و مفاهیم پیشرفته پیشنهادی را به عنوان مرز بعدی دنبال کنید.`
-                                                }
-                                            </div>
-                                        </div>
-                                    </div>
+                                    <GraphNodeInspector
+                                        selectedNode={selectedNode}
+                                        allNodes={nodes}
+                                        onSelectNode={setSelectedNode}
+                                        onClose={() => setSelectedNode(null)}
+                                        onStartCourse={onStartSuggestedCourse}
+                                    />
                                 )}
                             </div>
                         </div>
@@ -1279,26 +1864,44 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
     };
 
     const renderWidgetWrapper = (id, col, index) => {
+        const isDraggable = dragReadyId === id;
         return (
             <div 
                 key={id}
-                draggable
+                draggable={isDraggable}
                 onDragStart={e => {
+                    if (!isDraggable) {
+                        e.preventDefault();
+                        return;
+                    }
                     setDraggedItem({ id, col, index });
                     e.dataTransfer.setData('text/plain', id);
                     e.dataTransfer.effectAllowed = 'move';
                 }}
+                onDragEnd={() => {
+                    setDraggedItem(null);
+                    setDragReadyId(null);
+                }}
                 onDragOver={e => e.preventDefault()}
-                onDrop={e => handleDropOnCard(e, col, index)}
-                className={`relative group cursor-grab active:cursor-grabbing transition-transform duration-300 ${draggedItem?.id === id ? 'opacity-40 scale-[0.98]' : 'hover:scale-[1.01]'}`}
+                onDrop={e => {
+                    setDragReadyId(null);
+                    handleDropOnCard(e, col, index);
+                }}
+                className={`relative group transition-transform duration-300 ${draggedItem?.id === id ? 'opacity-40 scale-[0.98]' : ''}`}
             >
-                <div className="absolute top-4 left-4 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity z-20">
-                    <div className="p-1.5 rounded-lg bg-black/40 text-white hover:bg-black/60 backdrop-blur-md shadow-lg" title="برای جابجایی بکشید">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
+                <div className="absolute top-3.5 left-3.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                    <div
+                        onMouseDown={() => setDragReadyId(id)}
+                        onMouseUp={() => setDragReadyId(null)}
+                        onMouseLeave={() => { if (!draggedItem) setDragReadyId(null); }}
+                        className="p-1.5 rounded-lg bg-black/45 text-slate-300 hover:text-white hover:bg-black/70 backdrop-blur-md shadow-lg cursor-grab active:cursor-grabbing select-none"
+                        title="برای جابجایی از اینجا بکشید"
+                    >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
                     </div>
                     <button 
                         onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleWidgetVisibility(id); }}
-                        className="p-1.5 rounded-lg bg-black/40 text-red-400 hover:text-red-300 hover:bg-black/60 backdrop-blur-md shadow-lg focus:outline-none"
+                        className="p-1.5 rounded-lg bg-black/45 text-rose-400 hover:text-rose-300 hover:bg-black/70 backdrop-blur-md shadow-lg focus:outline-none"
                         title="پنهان کردن ابزارک"
                     >
                         <X size={12} />
@@ -1375,23 +1978,38 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
                 {statOrder.map((statIndex, i) => {
                     const stat = statCards[statIndex];
                     if (!stat) return null;
+                    const canDragStat = dragReadyStatIdx === i;
                     return (
                         <div 
                             key={stat.label}
-                            draggable
+                            draggable={canDragStat}
                             onDragStart={(e) => {
+                                if (!canDragStat) {
+                                    e.preventDefault();
+                                    return;
+                                }
                                 e.dataTransfer.setData('statIndex', i.toString());
                                 e.dataTransfer.effectAllowed = 'move';
                             }}
+                            onDragEnd={() => setDragReadyStatIdx(null)}
                             onDragOver={(e) => e.preventDefault()}
-                            onDrop={(e) => handleStatDrop(e, i)}
-                            className="bg-dark-lighter border border-white/[0.05] px-4 py-3.5 rounded-2xl shadow-lg relative overflow-hidden group hover:bg-dark-lightest transition-colors cursor-grab active:cursor-grabbing"
+                            onDrop={(e) => {
+                                setDragReadyStatIdx(null);
+                                handleStatDrop(e, i);
+                            }}
+                            className="bg-dark-lighter border border-white/[0.05] px-4 py-3.5 rounded-2xl shadow-lg relative overflow-hidden group hover:bg-dark-lightest transition-colors"
                         >
-                            <div className="absolute top-1.5 left-1.5 opacity-0 group-hover:opacity-100 transition-opacity z-20 text-white/40 hover:text-white bg-black/20 rounded-md p-0.5" title="برای جابجایی بکشید">
+                            <div
+                                onMouseDown={() => setDragReadyStatIdx(i)}
+                                onMouseUp={() => setDragReadyStatIdx(null)}
+                                onMouseLeave={() => setDragReadyStatIdx(null)}
+                                className="absolute top-1.5 left-1.5 opacity-0 group-hover:opacity-100 transition-opacity z-20 text-white/50 hover:text-white bg-black/30 rounded-md p-0.5 cursor-grab active:cursor-grabbing select-none"
+                                title="برای جابجایی از اینجا بکشید"
+                            >
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
                             </div>
                             <div className={`absolute -right-4 -top-4 w-16 h-16 ${stat.glow} rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700`} />
-                            <div className="relative z-10 flex flex-col gap-2 pointer-events-none">
+                            <div className="relative z-10 flex flex-col gap-2">
                                 <div className="flex items-center gap-2 min-w-0">
                                     <div className={`w-7 h-7 shrink-0 rounded-lg ${stat.classes} border flex items-center justify-center`}>
                                         <stat.icon size={14} />
@@ -1499,6 +2117,17 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
                     </div>
                 </div>
             )}
+            {/* Full-Screen Obsidian Knowledge Graph Modal */}
+            {isGraphFullscreen && (
+                <KnowledgeGraphFullscreenModal
+                    nodes={stats.knowledge_nodes || []}
+                    selectedNode={selectedNode}
+                    setSelectedNode={setSelectedNode}
+                    onClose={() => setIsGraphFullscreen(false)}
+                    onStartCourse={onStartSuggestedCourse}
+                />
+            )}
+
             {/* Widget management modal */}
             {isWidgetModalOpen && (
                 <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center z-[99999] p-4">

@@ -141,7 +141,16 @@ def run_profiling_background_task(user_id: int):
                     cog_profile.interests_json = json.dumps(updated_data.interests, ensure_ascii=False)
                 
                 if updated_data.recommended_topics is not None:
-                    cog_profile.recommended_topics_json = json.dumps(updated_data.recommended_topics, ensure_ascii=False)
+                    # Keep existing rich structured recommendation objects if incremental output is plain strings
+                    existing_recs = []
+                    try:
+                        existing_recs = json.loads(cog_profile.recommended_topics_json) if cog_profile.recommended_topics_json else []
+                    except Exception:
+                        existing_recs = []
+                    has_rich_existing = isinstance(existing_recs, list) and any(isinstance(x, dict) for x in existing_recs)
+                    new_is_plain = isinstance(updated_data.recommended_topics, list) and all(isinstance(x, str) for x in updated_data.recommended_topics)
+                    if not (has_rich_existing and new_is_plain):
+                        cog_profile.recommended_topics_json = json.dumps(updated_data.recommended_topics, ensure_ascii=False)
             
             # 2. Add or Refine concept masteries and prerequisites inside our knowledge graph
             logger.log_info(f"AI Profiler returned {len(updated_data.updated_knowledge_nodes)} incremental concept changes.")
@@ -270,129 +279,135 @@ def rebuild_user_cognitive_profile(db: Session, user_id: int) -> dict:
         db.commit()
         logger.log_info(f"Cleared {deleted} old knowledge nodes and marked all existing event logs as profiled.")
 
-        # 5. Gather ALL historical learning data for the user
+        # 5. Gather ALL historical learning data for the user (compact & token-efficient)
         all_courses = db.query(models.Course).filter(models.Course.user_id == user_id).all()
-        
-        # Aggregate courses information
+
+        # Compact course summaries (no repetitive full uncompleted outline dump)
         courses_info = []
         for c in all_courses:
-            total_study_time = sum(item.study_time for item in c.items)
+            total_study_min = sum(int(item.study_time or 0) for item in c.items) // 60
             session_count = len(c.items)
             completed_count = sum(1 for item in c.items if item.is_completed)
             progress_percentage = (completed_count / session_count * 100) if session_count > 0 else 0.0
-            outline_titles = [item.title for item in sorted(c.items, key=lambda x: x.order)]
-            outline_str = ", ".join(outline_titles) if outline_titles else "فاقد سرفصل"
             courses_info.append(
-                f"- دوره: '{c.title}' | سطح: '{c.level or 'نامشخص'}' | درصد پیشرفت: {progress_percentage:.1f}% | "
-                f"توضیحات: '{c.description or ''}' | کل زمان مطالعه دوره: {total_study_time} ثانیه | "
-                f"تعداد کل جلسات: {session_count} | سرفصل‌های کل دوره: [{outline_str}]"
+                f"- {c.title} | سطح: {c.level or '-'} | پیشرفت: {progress_percentage:.0f}% ({completed_count}/{session_count}) | مطالعه: {total_study_min}د"
             )
         courses_str = "\n".join(courses_info) if courses_info else "هیچ دوره‌ای ثبت نشده است."
 
-        # Aggregate outline items completed (filtered by user's courses)
+        # Completed sessions grouped compactly by course (up to 40 most recent)
         completed_items = db.query(models.OutlineItem).join(models.Course).filter(
-            models.Course.user_id == user_id, 
+            models.Course.user_id == user_id,
             models.OutlineItem.is_completed == True
-        ).all()
-        
-        sessions_info = []
+        ).order_by(models.OutlineItem.id.desc()).limit(40).all()
+
+        sessions_by_course = {}
         for item in completed_items:
-            sessions_info.append(
-                f"- جلسه سرفصل تکمیل‌شده: '{item.title}' | دوره: '{item.course.title if item.course else 'نامشخص'}' | زمان مطالعه: {item.study_time} ثانیه"
-            )
-        sessions_str = "\n".join(sessions_info) if sessions_info else "هیچ سرفصل تکمیل‌شده‌ای وجود ندارد."
+            c_name = item.course.short_title or item.course.title if item.course else "نامشخص"
+            sessions_by_course.setdefault(c_name, []).append(item.title)
+        sessions_str = "\n".join(
+            f"- {c_name}: {', '.join(titles[:12])}" for c_name, titles in sessions_by_course.items()
+        ) if sessions_by_course else "هیچ جلسه‌ای تکمیل نشده است."
 
-        # Aggregate coach conversations (filtered by user's courses)
-        all_chats = db.query(models.CourseChatMessage).join(models.Course).filter(
-            models.Course.user_id == user_id
-        ).all()
-        
+        # User's AI Coach interactions (USER messages only — high personality signal, ~85% fewer tokens)
+        user_chats = db.query(models.CourseChatMessage).join(models.Course).filter(
+            models.Course.user_id == user_id,
+            models.CourseChatMessage.role == "user"
+        ).order_by(models.CourseChatMessage.id.desc()).limit(30).all()
+
         chats_info = []
-        for chat in all_chats:
-            role_fa = "مربی هوشمند" if chat.role == "assistant" else "کاربر"
-            course_title = chat.course.title if chat.course else "نامشخص"
-            chats_info.append(
-                f"- [{role_fa}] در دوره '{course_title}': {chat.content}"
-            )
-        chats_str = "\n".join(chats_info) if chats_info else "هیچ گفتگویی ثبت نشده است."
+        for chat in reversed(user_chats):
+            txt = (chat.content or "").strip().replace("\n", " ")
+            if not txt:
+                continue
+            course_title = (chat.course.short_title or chat.course.title) if chat.course else "-"
+            chats_info.append(f"- [{course_title}] {txt[:180]}")
+        chats_str = "\n".join(chats_info) if chats_info else "گفتگویی با مربی ثبت نشده است."
 
-        # Aggregate event log histories
-        all_logs = db.query(models.LearningEventLog).filter(models.LearningEventLog.user_id == user_profile.id).all()
-        logs_info = []
+        # Compact event log summary (counts + top 20 unique non-empty interaction snippets)
+        all_logs = db.query(models.LearningEventLog).filter(
+            models.LearningEventLog.user_id == user_profile.id
+        ).order_by(models.LearningEventLog.id.desc()).limit(60).all()
+        event_counts = {}
+        log_snippets = []
+        seen_snips = set()
         for log in all_logs:
-            logs_info.append(
-                f"- رویداد: '{log.event_type}' | دوره: '{log.course_title or ''}' | جلسه: '{log.session_title or ''}' | زمان مطالعه: {log.study_duration_seconds} ثانیه | جزئیات تعامل: {log.raw_interaction_text or ''}"
-            )
-        logs_str = "\n".join(logs_info) if logs_info else "لاگ رویداد آموزشی یافت نشد."
+            et = log.event_type or "event"
+            event_counts[et] = event_counts.get(et, 0) + 1
+            raw_txt = (log.raw_interaction_text or "").strip().replace("\n", " ")[:120]
+            if raw_txt and raw_txt not in seen_snips and len(log_snippets) < 18:
+                seen_snips.add(raw_txt)
+                log_snippets.append(f"- [{et}] {log.course_title or ''}: {raw_txt}")
+        counts_line = ", ".join(f"{k}:{v}" for k, v in event_counts.items())
+        logs_str = (f"آمار رویدادها: {counts_line}\n" + "\n".join(log_snippets)) if all_logs else "لاگ آموزشی ثبت نشده است."
 
-        # Aggregate quiz attempts for this user
+        # Aggregate quiz attempts compactly
         all_quizzes = (
             db.query(models.QuizAttempt)
             .filter(models.QuizAttempt.user_id == user_id)
-            .order_by(models.QuizAttempt.id.asc())
+            .order_by(models.QuizAttempt.id.desc())
             .all()
         )
-        course_title_lookup = {c.id: c.title for c in all_courses}
+        course_title_lookup = {c.id: (c.short_title or c.title) for c in all_courses}
         item_title_lookup = {it.id: it.title for c in all_courses for it in c.items}
+        strong_all, weak_all = set(), set()
         quizzes_info = []
-        for q in all_quizzes:
+        for idx_q, q in enumerate(all_quizzes):
             try:
-                strong_c = json.loads(q.strong_concepts_json) if q.strong_concepts_json else []
+                sc_list = json.loads(q.strong_concepts_json) if q.strong_concepts_json else []
+                strong_all.update(str(x).strip() for x in sc_list if x)
             except Exception:
-                strong_c = []
+                pass
             try:
-                weak_c = json.loads(q.weak_concepts_json) if q.weak_concepts_json else []
+                wc_list = json.loads(q.weak_concepts_json) if q.weak_concepts_json else []
+                weak_all.update(str(x).strip() for x in wc_list if x)
             except Exception:
-                weak_c = []
-            quizzes_info.append(
-                f"- آزمون جلسه '{item_title_lookup.get(q.item_id, 'نامشخص')}' در دوره '{course_title_lookup.get(q.course_id, 'نامشخص')}': "
-                f"نمره {q.score_percent}% ({q.correct_count}/{q.total_questions}) | "
-                f"مفاهیم مسلط: {strong_c} | مفاهیم ضعیف: {weak_c}"
+                pass
+            if idx_q < 10:
+                quizzes_info.append(
+                    f"- {item_title_lookup.get(q.item_id, '-')} ({course_title_lookup.get(q.course_id, '-')}): {q.score_percent:.0f}%"
+                )
+        if all_quizzes:
+            avg_q = sum(q.score_percent for q in all_quizzes) / len(all_quizzes)
+            quizzes_str = (
+                f"تعداد آزمون: {len(all_quizzes)} | میانگین: {avg_q:.1f}% | "
+                f"نقاط مسلط: {', '.join(list(strong_all)[:10]) or '-'} | "
+                f"نقاط ضعف: {', '.join(list(weak_all)[:10]) or '-'}\n"
+                + "\n".join(quizzes_info)
             )
-        quizzes_str = "\n".join(quizzes_info) if quizzes_info else "هیچ آزمونی ثبت نشده است."
+        else:
+            quizzes_str = "آزمونی ثبت نشده است."
 
-        # Build complete context block for profiler
+        # Complete personal bio context (including additional_info)
         profile_str = (
-            f"نام: {user_profile.name or 'کاربر'}, سن: {user_profile.age or 'نامشخص'}, "
-            f"دپارتمان: {user_profile.department or 'نامشخص'}, "
-            f"تحصیلات: {user_profile.education_level or 'نامشخص'}, "
-            f"پیش‌زمینه: {user_profile.background_experience or ''}, "
-            f"اهداف: {user_profile.primary_goals or 'یادگیری و توسعه فردی'}"
+            f"نام: {user_profile.name or 'کاربر'} | سن: {user_profile.age or '-'} | "
+            f"دپارتمان: {user_profile.department or '-'} | "
+            f"تحصیلات/شغل: {user_profile.education_level or '-'} | "
+            f"پیش‌زمینه: {(user_profile.background_experience or '')[:200]} | "
+            f"اهداف: {(user_profile.primary_goals or 'یادگیری و توسعه فردی')[:180]} | "
+            f"اطلاعات تکمیلی: {(user_profile.additional_info or '')[:180]}"
         )
-        
+
         cog_profile = user_profile.cognitive_profile
-        current_state_str = "وضعیت شناختی قبلی وجود ندارد. سرعت یادگیری، تمرکز، و شاخص حفظ اطلاعات را کاملاً از نو بر اساس لاگ‌ها و سرفصل‌های تکمیل‌شده از نو دقیقاً محاسبه کنید."
+        current_state_str = "بازسازی کامل پروفایل شناختی و تحلیل عمیق شخصیت یادگیری بر اساس کل داده‌های واقعی کاربر."
 
         super_history_str = f"""
-=== دوره‌های کاربر (User Courses) ===
+=== دوره‌های کاربر ({len(all_courses)}) ===
 {courses_str}
 
-=== وضعیت سرفصل‌ها و جلسات تکمیل‌شده (Completed Outline Items) ===
+=== جلسات تکمیل‌شده اخیر ===
 {sessions_str}
 
-=== نتایج آزمون‌های پایان جلسه (Session Quiz Results) ===
+=== نتایج آزمون‌ها ===
 {quizzes_str}
 
-=== گفتگوها با مربی هوشمند (Smart Coach Chats) ===
+=== پرسش‌ها و تعاملات کاربر با مربی هوشمند ===
 {chats_str}
 
-=== لاگ رویدادهای آموزشی (Learning Event Logs) ===
+=== خلاصه لاگ‌های یادگیری ===
 {logs_str}
 """
 
-        # Verbose terminal debugging logs
-        logger.log_info("=" * 70)
-        logger.log_info(f"🚨 COMPREHENSIVE REBUILD INITIATED FOR USER {user_id} 🚨")
-        logger.log_info(f"User Profile Info:\n{profile_str}")
-        logger.log_info(f"Current State:\n{current_state_str}")
-        logger.log_info(f"Aggregated Courses: {len(all_courses)}")
-        logger.log_info(f"Aggregated Completed Sessions: {len(completed_items)}")
-        logger.log_info(f"Aggregated Chats: {len(all_chats)}")
-        logger.log_info(f"Aggregated Event Logs: {len(all_logs)}")
-        logger.log_info("-" * 70)
-        logger.log_info("📜 FULL HISTORICAL TEXT COMPILED FOR AI:")
-        logger.log_info(super_history_str.strip())
-        logger.log_info("=" * 70)
+        logger.log_info(f"Rebuild initiated for user {user_id}: {len(all_courses)} courses, {len(completed_items)} sessions, {len(user_chats)} user coach msgs, {len(all_quizzes)} quizzes.")
 
         # 6. Execute AI cognitive analysis
         ai_cfg2 = resolve_user_ai_config(db, user_id)

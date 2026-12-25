@@ -34,8 +34,9 @@ function NewCourseMenu({ open, align, onPickSmart, onPickSource, onPickManual })
     );
 }
 
-function Sidebar({ currentView, currentUser, onNavigate, onOpenChatModal, onOpenSourceCourseModal, onOpenCourseCreateModal, onLogout }) {
+function Sidebar({ currentView, currentUser, onNavigate, onOpenChatModal, onOpenSourceCourseModal, onOpenCourseCreateModal, onLogout, userAvatar = '', userDisplayName = '' }) {
     const isAmir = (currentUser || '').trim() === 'amir';
+    const initials = ((userDisplayName || currentUser || 'ک').trim().slice(0, 1) || 'ک').toUpperCase();
     const navItems = [
         { view: 'courses', icon: Layout, label: 'دوره‌ها' },
         { view: 'micro', icon: Zap, label: 'میکرو دوره‌ها', locked: !isAmir, lockMessage: 'بخش میکرو دوره‌ها فعلاً در دسترس نیست و به‌زودی فعال می‌شود.' },
@@ -127,6 +128,29 @@ function Sidebar({ currentView, currentUser, onNavigate, onOpenChatModal, onOpen
                             </button>
                         ))}
                     </nav>
+
+                    {/* User Avatar Chip (click → Profile / Settings) */}
+                    <div className="px-2 pb-1.5 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => navigate('settings')}
+                            title={userDisplayName || currentUser || 'پروفایل من'}
+                            className="w-full flex items-center h-11 rounded-xl hover:bg-white/[0.05] transition-all overflow-hidden"
+                        >
+                            <span className="flex items-center justify-center w-[52px] shrink-0">
+                                {userAvatar ? (
+                                    <img src={userAvatar} alt={userDisplayName || 'پروفایل'} className="w-8 h-8 rounded-full object-cover ring-2 ring-primary/35" />
+                                ) : (
+                                    <span className="w-8 h-8 rounded-full bg-primary/20 ring-1 ring-primary/35 flex items-center justify-center text-xs font-extrabold text-purple-200">
+                                        {initials}
+                                    </span>
+                                )}
+                            </span>
+                            <span className="text-xs font-bold text-slate-200 opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap truncate pr-1">
+                                {userDisplayName || currentUser || 'پروفایل من'}
+                            </span>
+                        </button>
+                    </div>
 
                     {/* New course button */}
                     <div className="p-2.5 pb-4 shrink-0 border-t border-white/[0.04] relative" ref={desktopMenuRef}>

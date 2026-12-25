@@ -1,7 +1,9 @@
 import json
+import os
+import uuid
 import sqlalchemy
 from datetime import date, datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
 from sqlalchemy.orm import Session
 
 from app import models, database
@@ -103,7 +105,9 @@ def get_stats(
             "department": user_profile.department,
             "background_experience": user_profile.background_experience,
             "primary_goals": user_profile.primary_goals,
-            "additional_info": user_profile.additional_info
+            "interests": user_profile.interests,
+            "additional_info": user_profile.additional_info,
+            "avatar_url": user_profile.avatar_url or "",
         }
         if user_profile.cognitive_profile:
             cp = user_profile.cognitive_profile
@@ -211,6 +215,80 @@ def get_stats(
         "knowledge_nodes": knowledge_nodes,
         "quiz_stats": quiz_stats,
     }
+
+@router.post("/profile/avatar")
+async def upload_profile_avatar(
+    file: UploadFile = File(...),
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Uploads and saves a user's profile image (avatar) and updates UserProfile.avatar_url."""
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="لطفاً یک فایل تصویری معتبر انتخاب کنید.")
+
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+        ext = ".jpg"
+
+    avatars_dir = os.path.join("static", "uploads", "avatars")
+    os.makedirs(avatars_dir, exist_ok=True)
+    filename = f"user_{current_user.id}_{uuid.uuid4().hex[:8]}{ext}"
+    file_path = os.path.join(avatars_dir, filename)
+
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="حجم تصویر نباید بیشتر از ۵ مگابایت باشد.")
+
+    with open(file_path, "wb") as f:
+        f.write(content)
+
+    profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == current_user.id).first()
+    if not profile:
+        profile = models.UserProfile(user_id=current_user.id, name=current_user.username)
+        db.add(profile)
+        db.commit()
+        db.refresh(profile)
+
+    # Remove old avatar file if it exists
+    old_url = profile.avatar_url or ""
+    if old_url.startswith("/assets/uploads/avatars/"):
+        old_name = os.path.basename(old_url)
+        old_path = os.path.join(avatars_dir, old_name)
+        if os.path.exists(old_path):
+            try:
+                os.remove(old_path)
+            except Exception:
+                pass
+
+    avatar_url = f"/assets/uploads/avatars/{filename}"
+    profile.avatar_url = avatar_url
+    db.commit()
+    return {"avatar_url": avatar_url}
+
+
+@router.delete("/profile/avatar")
+def delete_profile_avatar(
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Removes the current user's profile image."""
+    profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == current_user.id).first()
+    if not profile:
+        return {"avatar_url": ""}
+
+    old_url = profile.avatar_url or ""
+    if old_url.startswith("/assets/uploads/avatars/"):
+        old_path = os.path.join("static", "uploads", "avatars", os.path.basename(old_url))
+        if os.path.exists(old_path):
+            try:
+                os.remove(old_path)
+            except Exception:
+                pass
+
+    profile.avatar_url = None
+    db.commit()
+    return {"avatar_url": ""}
+
 
 @router.post("/profile/rebuild")
 def rebuild_profile(

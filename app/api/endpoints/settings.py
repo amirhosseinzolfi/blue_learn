@@ -15,13 +15,25 @@ from app.services.settings_service import (
 router = APIRouter()
 
 
-def _serialize_settings(us: models.UserSettings, is_amir: bool = False) -> dict:
+def _serialize_settings(us: models.UserSettings, is_amir: bool = False, profile: models.UserProfile = None, db: Session = None, user: models.User = None) -> dict:
     defaults = get_default_settings()
     user_api_key = (us.gemini_api_key or "").strip()
     user_image_key = (us.image_api_key or "").strip()
     env_key = get_env_api_key()
 
     active_source = "user" if user_api_key else ("env" if env_key else "none")
+
+    available_orgs = []
+    if db is not None:
+        admins = db.query(models.User).filter(models.User.role == "admin").order_by(models.User.id.asc()).all()
+        available_orgs = [
+            {
+                "id": a.id,
+                "name": (a.organization_name or a.username).strip(),
+                "username": a.username,
+            }
+            for a in admins
+        ]
 
     return {
         "google_api_key":        user_api_key if is_amir else "",
@@ -36,7 +48,12 @@ def _serialize_settings(us: models.UserSettings, is_amir: bool = False) -> dict:
         "education":             us.education or "",
         "department":            us.department or "",
         "background_experience": us.background_experience or "",
+        "primary_goals":         (profile.primary_goals if profile else "") or "",
+        "interests":             (profile.interests if profile else "") or "",
         "additional_info":       us.additional_info or "",
+        "avatar_url":            (profile.avatar_url if profile else "") or "",
+        "admin_id":              user.admin_id if user is not None else None,
+        "available_organizations": available_orgs,
         # Metadata for UI status badges & model dropdowns
         "has_user_api_key":      bool(user_api_key) if is_amir else False,
         "has_env_api_key":       bool(env_key),
@@ -72,7 +89,8 @@ def get_settings(
 ):
     """Returns all per-user settings from DB along with defaults and API key source metadata."""
     us = get_or_create_user_settings(db, current_user)
-    return _serialize_settings(us, is_amir=is_amir_user(current_user))
+    user_profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == current_user.id).first()
+    return _serialize_settings(us, is_amir=is_amir_user(current_user), profile=user_profile, db=db, user=current_user)
 
 
 @router.post("/settings")
@@ -143,10 +161,27 @@ def update_settings(
     if settings_data.background_experience is not None:
         us.background_experience = settings_data.background_experience
         user_profile.background_experience = settings_data.background_experience
+    if settings_data.primary_goals is not None:
+        user_profile.primary_goals = settings_data.primary_goals
+    if settings_data.interests is not None:
+        user_profile.interests = settings_data.interests
     if settings_data.additional_info is not None:
         us.additional_info = settings_data.additional_info
         user_profile.additional_info = settings_data.additional_info
+    if settings_data.admin_id is not None:
+        if settings_data.admin_id <= 0:
+            current_user.admin_id = None
+        else:
+            target_admin = db.query(models.User).filter(
+                models.User.id == settings_data.admin_id,
+                models.User.role == "admin",
+            ).first()
+            if not target_admin:
+                raise HTTPException(status_code=400, detail="سازمان انتخاب‌شده معتبر نیست.")
+            current_user.admin_id = target_admin.id
 
     db.commit()
     db.refresh(us)
-    return {"status": "success", "settings": _serialize_settings(us, is_amir=is_amir)}
+    db.refresh(user_profile)
+    db.refresh(current_user)
+    return {"status": "success", "settings": _serialize_settings(us, is_amir=is_amir, profile=user_profile, db=db, user=current_user)}

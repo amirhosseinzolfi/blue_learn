@@ -3,16 +3,45 @@ const {
     Shield, Users, Trophy, BookOpen, UserPlus, Search,
     Sparkles, FileText, Edit2, Trash2, Copy, CheckCircle,
     Award, Flame, Clock, Bot, TrendingUp, ChevronRight,
-    X, Loader2, Crown, Settings, RefreshCw, Layout, Globe, Lock
+    X, Loader2, Crown, Settings, RefreshCw, Layout, Globe, Lock,
+    SlidersHorizontal, Building, BarChart, Star, Target
 } = window.Icons;
 
 const AdminChart = window.ReactApexChart;
+
+const ADMIN_TIER_STYLES = {
+    diamond:  'bg-cyan-500/15 text-cyan-300 border-cyan-400/30',
+    platinum: 'bg-purple-500/15 text-purple-300 border-purple-400/30',
+    gold:     'bg-amber-500/15 text-amber-300 border-amber-400/30',
+    silver:   'bg-sky-500/15 text-sky-300 border-sky-400/30',
+    bronze:   'bg-emerald-500/15 text-emerald-300 border-emerald-400/30',
+};
 
 function adminInitials(name) {
     const clean = (name || '?').trim();
     const parts = clean.split(/\s+/);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
     return clean.slice(0, 2).toUpperCase();
+}
+
+function AdminUserAvatar({ src, name, sizeClass = 'w-11 h-11', radiusClass = 'rounded-2xl', textClass = 'text-sm', ringClass = 'border border-primary/25' }) {
+    const [imgError, setImgError] = useState(false);
+    useEffect(() => { setImgError(false); }, [src]);
+    if (src && !imgError) {
+        return (
+            <img
+                src={src}
+                alt={name || 'user'}
+                onError={() => setImgError(true)}
+                className={`${sizeClass} ${radiusClass} object-cover ${ringClass} shrink-0`}
+            />
+        );
+    }
+    return (
+        <div className={`${sizeClass} ${radiusClass} bg-gradient-to-br from-primary/25 to-indigo-500/20 ${ringClass} flex items-center justify-center ${textClass} font-extrabold text-purple-200 shrink-0`}>
+            {adminInitials(name)}
+        </div>
+    );
 }
 
 // ─── Dedicated Admin Sidebar ───────────────────────────────────────────────
@@ -212,9 +241,15 @@ function AddUserModal({ onClose, onSuccess, showToast }) {
                                 <label className="block text-xs text-slate-400 mb-1">دپارتمان / کلاس</label>
                                 <input
                                     type="text" value={department} onChange={e => setDepartment(e.target.value)}
-                                    placeholder="مثال: فنی، فروش، کلاس..."
+                                    list="admin-dept-options"
+                                    placeholder="انتخاب یا تایپ دپارتمان..."
                                     className="w-full bg-dark-lightest/50 border border-white/[0.06] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-primary/50"
                                 />
+                                <datalist id="admin-dept-options">
+                                    {(typeof KARANSA_DEPARTMENTS !== 'undefined' ? KARANSA_DEPARTMENTS : []).map(d => (
+                                        <option key={d.id} value={d.id} />
+                                    ))}
+                                </datalist>
                             </div>
                             <div>
                                 <label className="block text-xs text-slate-400 mb-1">سمت / رشته تحصیلی</label>
@@ -494,7 +529,18 @@ function AdminUserDetail({ userId, adminCourses, onBack, onUserChanged, showToas
                     </div>
                     <div>
                         <label className="block text-[11px] text-slate-400 mb-1">دپارتمان / کلاس</label>
-                        <input value={editForm.department} onChange={e => setEditForm(f => ({ ...f, department: e.target.value }))} className="w-full bg-dark/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white" />
+                        <input
+                            value={editForm.department}
+                            onChange={e => setEditForm(f => ({ ...f, department: e.target.value }))}
+                            list="admin-dept-options-edit"
+                            placeholder="انتخاب یا تایپ دپارتمان..."
+                            className="w-full bg-dark/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                        <datalist id="admin-dept-options-edit">
+                            {(typeof KARANSA_DEPARTMENTS !== 'undefined' ? KARANSA_DEPARTMENTS : []).map(d => (
+                                <option key={d.id} value={d.id} />
+                            ))}
+                        </datalist>
                     </div>
                     <div>
                         <label className="block text-[11px] text-slate-400 mb-1">رمز عبور جدید (اختیاری)</label>
@@ -699,6 +745,220 @@ function AdminUserDetail({ userId, adminCourses, onBack, onUserChanged, showToas
     );
 }
 
+// ─── Admin Course Preview (Hero Info + Read-Only Outline Roadmap) ──────────
+function AdminCoursePreview({ course, totalUsersCount, onBack, onAssign, showToast }) {
+    const [detail, setDetail] = useState(null);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        let cancelled = false;
+        setLoading(true);
+        api.fetchCourse(course.id)
+            .then(res => {
+                if (!cancelled) setDetail(res);
+            })
+            .catch(err => {
+                console.error(err);
+                if (!cancelled && showToast) {
+                    showToast('خطا در بارگذاری جزئیات دوره', 'error');
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => { cancelled = true; };
+    }, [course.id]);
+
+    const data = detail || course;
+    const c = getCourseColor(data.color || course.color);
+    const items = detail?.items || [];
+    const description = data.course_description || data.description || '';
+    const displayHours = data.total_estimated_hours || data.hours || '';
+    const assignCount = course.assigned_count || 0;
+    const assignPct = totalUsersCount > 0 ? Math.min(100, Math.round((assignCount / totalUsersCount) * 100)) : 0;
+
+    const parseList = (val) => {
+        if (!val) return [];
+        if (Array.isArray(val)) return val.filter(Boolean);
+        try {
+            const parsed = JSON.parse(val);
+            if (Array.isArray(parsed)) return parsed.filter(Boolean);
+        } catch {}
+        return String(val).split('\n').map(s => s.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
+    };
+
+    const learningOutcomes = parseList(data.learning_outcomes);
+    const prerequisites = parseList(data.prerequisites);
+
+    return (
+        <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-4 duration-400">
+            {/* Hero Card */}
+            <div className={`relative bg-dark-lighter/70 backdrop-blur-xl border ${c.classes.border} rounded-[2.5rem] overflow-hidden shadow-[0_20px_40px_-15px_rgba(0,0,0,0.5)]`}>
+                <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
+                    <div className={`absolute -top-20 -left-20 w-64 h-64 ${c.classes.glow} rounded-full blur-[80px]`} />
+                    <div className={`absolute -bottom-32 -right-32 w-80 h-80 ${c.classes.bgLight} rounded-full blur-[100px]`} />
+                </div>
+
+                {data.cover_image && (
+                    <div className="w-full h-48 md:h-64 relative border-b border-purple-900/20 shrink-0 z-0">
+                        <img src={data.cover_image} alt={data.title} className="w-full h-full object-cover" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-dark-lighter via-dark-lighter/30 to-transparent" />
+                    </div>
+                )}
+
+                <div className="relative z-10 flex flex-col gap-6 p-6 md:p-10">
+                    {/* Top Row: Back + Type Badge */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <button
+                            type="button"
+                            onClick={onBack}
+                            className="flex items-center gap-2 text-slate-300 hover:text-white text-xs sm:text-sm font-bold bg-dark-lightest/60 px-4 py-2 rounded-xl border border-white/[0.08] hover:bg-dark-lightest transition-all group/back"
+                        >
+                            <ChevronRight size={17} className="group-hover/back:translate-x-1 transition-transform" />
+                            <span>بازگشت به دوره‌های اختصاصی</span>
+                        </button>
+                        <span className="inline-flex items-center gap-1.5 bg-amber-500/15 border border-amber-400/30 px-3 py-1.5 rounded-xl text-xs font-bold text-amber-300">
+                            <Shield size={13} />
+                            <span>{course.source_course_id ? 'دوره عمومی (افزوده‌شده)' : 'دوره اختصاصی سازمان'}</span>
+                        </span>
+                    </div>
+
+                    {/* Title & Description */}
+                    <div>
+                        <h2 className={`text-2xl md:text-4xl font-extrabold text-white mb-3 tracking-tight ${isEnglish(data.short_title || data.title) ? 'ltr-content' : ''}`}>
+                            {data.short_title || data.title}
+                        </h2>
+                        {description && (
+                            <p className={`text-slate-300 text-sm md:text-base leading-relaxed max-w-4xl opacity-90 ${isEnglish(description) ? 'ltr-content' : ''}`}>
+                                {description}
+                            </p>
+                        )}
+                    </div>
+
+                    {/* Meta Chips */}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        {[
+                            { icon: BarChart, label: 'سطح', val: data.level },
+                            { icon: Clock, label: 'مدت زمان', val: displayHours && `${displayHours} ساعت` },
+                            { icon: BookOpen, label: 'تعداد دروس', val: `${items.length || course.sessions || 0} درس` },
+                            { icon: Users, label: 'تخصیص داده شده', val: `${assignCount}${totalUsersCount > 0 ? ` از ${totalUsersCount}` : ''} کاربر` },
+                        ].filter(x => x.val).map(({ icon: Icon, label, val }) => (
+                            <div key={label} className="flex items-center gap-2 bg-dark-lightest/80 px-3.5 py-2 rounded-2xl border border-white/[0.06] shadow-inner">
+                                <Icon size={15} className={c.classes.text} />
+                                <span className="text-xs font-bold text-slate-300">{label}: <span className="text-white font-semibold">{val}</span></span>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Goal */}
+                    {data.course_goal && (
+                        <div className={`flex flex-col gap-2 bg-white/[0.02] border ${c.classes.border} rounded-2xl p-4`}>
+                            <span className={`text-xs font-bold ${c.classes.text} flex items-center gap-1.5`}><Target size={15} /> هدف دوره:</span>
+                            <span className={`text-sm text-slate-200 leading-relaxed ${isEnglish(data.course_goal) ? 'ltr-content' : ''}`}>{data.course_goal}</span>
+                        </div>
+                    )}
+
+                    {/* Learning Outcomes */}
+                    {learningOutcomes.length > 0 && (
+                        <div className={`bg-white/[0.02] border ${c.classes.border} rounded-2xl p-5`}>
+                            <h3 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
+                                <BookOpen size={15} className={c.classes.text} /> چیزهایی که یادگیرندگان فرا می‌گیرند:
+                            </h3>
+                            <ul className="space-y-2">
+                                {learningOutcomes.map((outcome, idx) => (
+                                    <li key={idx} className={`text-sm text-slate-300 flex items-start gap-2 ${isEnglish(outcome) ? 'ltr-content' : ''}`}>
+                                        <CheckCircle size={14} className={`${c.classes.text} shrink-0 mt-1`} />
+                                        <span>{outcome}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
+                    {/* Prerequisites */}
+                    {prerequisites.length > 0 && (
+                        <div className={`bg-white/[0.02] border ${c.classes.border} rounded-2xl p-5`}>
+                            <h3 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-2">
+                                <Target size={15} className={c.classes.text} /> پیشنیازها:
+                            </h3>
+                            <ul className="space-y-2">
+                                {prerequisites.map((prereq, idx) => (
+                                    <li key={idx} className={`text-sm text-slate-300 flex items-start gap-2 ${isEnglish(prereq) ? 'ltr-content' : ''}`}>
+                                        <span className={`${c.classes.text} shrink-0 font-bold`}>•</span>
+                                        <span>{prereq}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
+                    {/* Coverage Bar + Assign Action */}
+                    <div className="pt-5 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="flex-1 max-w-md space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="text-slate-400 font-semibold">پوشش تخصیص در سازمان</span>
+                                <span className="font-extrabold text-white">{assignPct}% ({assignCount}{totalUsersCount > 0 ? `/${totalUsersCount}` : ''})</span>
+                            </div>
+                            <div className="w-full h-2 rounded-full bg-dark-lightest/60 overflow-hidden">
+                                <div
+                                    className={`h-full rounded-full bg-gradient-to-r ${c.classes.from} ${c.classes.to} transition-all duration-500`}
+                                    style={{ width: `${assignPct}%` }}
+                                />
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={onAssign}
+                            className={`px-6 py-3.5 rounded-2xl bg-gradient-to-r ${c.classes.from} ${c.classes.to} text-white text-sm font-bold flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all shadow-lg`}
+                        >
+                            <Users size={17} />
+                            <span>تخصیص دوره به کاربران</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {/* Course Outline Roadmap */}
+            <div className={`bg-dark-lighter border ${c.classes.border} rounded-[2.5rem] p-6 md:p-10 shadow-[0_0_50px_rgba(0,0,0,0.45)] relative overflow-hidden`}>
+                <div className={`absolute top-0 right-0 w-72 h-72 ${c.classes.glow} rounded-full blur-[120px] pointer-events-none opacity-20`} />
+                <div className="relative z-10 flex flex-col gap-8">
+                    <div className="flex items-center gap-4">
+                        <div className={`p-3.5 rounded-2xl ${c.classes.bgLight} border border-white/10`}>
+                            <BookOpen className={c.classes.text} size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl md:text-2xl font-black text-white tracking-tight">سرفصل‌های دوره</h3>
+                            <p className="text-xs text-slate-400 mt-1">{items.length} درس در این دوره</p>
+                        </div>
+                    </div>
+
+                    {loading ? (
+                        <div className="flex flex-col items-center justify-center py-14 text-slate-400 gap-3">
+                            <Loader2 size={24} className="text-primary" />
+                            <span className="text-xs">در حال بارگذاری سرفصل‌های دوره...</span>
+                        </div>
+                    ) : typeof GlobalOutline !== 'undefined' ? (
+                        <GlobalOutline items={items} sColor={c} />
+                    ) : items.length === 0 ? (
+                        <p className="text-sm text-slate-500 text-center py-8">سرفصلی برای این دوره ثبت نشده است.</p>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {items.map((item, idx) => (
+                                <div key={item.id || idx} className="p-5 rounded-2xl bg-dark-lightest/20 border border-white/[0.06]">
+                                    <div className="text-[10px] font-bold text-slate-500 mb-1">{item.chapter || 'بخش اصلی'}</div>
+                                    <h4 className="text-sm font-bold text-white">{item.title}</h4>
+                                    {item.description && <p className="text-xs text-slate-400 mt-1.5 line-clamp-2">{item.description}</p>}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
 // ─── Main Standalone Admin Panel Shell ─────────────────────────────────────
 function AdminView({
     showToast,
@@ -721,9 +981,16 @@ function AdminView({
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedDept, setSelectedDept] = useState('all');
+    const [statusFilter, setStatusFilter] = useState('all'); // all | active7d | inactive7d | streak
+    const [quizFilter, setQuizFilter] = useState('all'); // all | excellent | passed | needs_work | no_quiz
+    const [tierFilter, setTierFilter] = useState('all'); // all | diamond | platinum | gold | silver | bronze
+    const [progressFilter, setProgressFilter] = useState('all'); // all | completed_course | in_progress | no_course
+    const [sortBy, setSortBy] = useState('rank'); // rank | weekly | growth | quiz | sessions | streak | name
+    const [showMoreFilters, setShowMoreFilters] = useState(false);
     const [selectedUserId, setSelectedUserId] = useState(null);
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [assignCourseModalTarget, setAssignCourseModalTarget] = useState(null);
+    const [previewCourseId, setPreviewCourseId] = useState(null);
     const [isBrowsingGlobal, setIsBrowsingGlobal] = useState(false);
     const [isNewCourseMenuOpen, setIsNewCourseMenuOpen] = useState(false);
     const newCourseMenuRef = React.useRef(null);
@@ -762,22 +1029,126 @@ function AdminView({
 
     useEffect(() => { loadAdminData(); }, [coursesVersion]);
 
-    const departments = useMemo(() => {
-        const set = new Set();
-        users.forEach(u => { if (u.department) set.add(u.department); });
-        return Array.from(set);
+    const departmentOptions = useMemo(() => {
+        const counts = {};
+        let unassignedCount = 0;
+        users.forEach(u => {
+            const dept = (u.department || '').trim();
+            if (!dept) {
+                unassignedCount += 1;
+            } else {
+                counts[dept] = (counts[dept] || 0) + 1;
+            }
+        });
+
+        const baseDepts = (typeof KARANSA_DEPARTMENTS !== 'undefined' ? KARANSA_DEPARTMENTS : []).map(d => d.id);
+        const ordered = [];
+        const seen = new Set();
+
+        baseDepts.forEach(name => {
+            if (!seen.has(name)) {
+                seen.add(name);
+                ordered.push({ value: name, label: name, count: counts[name] || 0 });
+            }
+        });
+
+        Object.keys(counts).sort((a, b) => a.localeCompare(b, 'fa')).forEach(name => {
+            if (!seen.has(name)) {
+                seen.add(name);
+                ordered.push({ value: name, label: name, count: counts[name] });
+            }
+        });
+
+        if (unassignedCount > 0) {
+            ordered.push({ value: '__none__', label: 'تعیین نشده', count: unassignedCount });
+        }
+
+        return ordered;
     }, [users]);
+
+    const extraActiveFilterCount = useMemo(() => {
+        let count = 0;
+        if (quizFilter !== 'all') count += 1;
+        if (tierFilter !== 'all') count += 1;
+        if (progressFilter !== 'all') count += 1;
+        return count;
+    }, [quizFilter, tierFilter, progressFilter]);
+
+    const hasActiveFilters = Boolean(
+        searchQuery.trim()
+        || selectedDept !== 'all'
+        || statusFilter !== 'all'
+        || quizFilter !== 'all'
+        || tierFilter !== 'all'
+        || progressFilter !== 'all'
+        || sortBy !== 'rank'
+    );
+
+    const resetUserFilters = () => {
+        setSearchQuery('');
+        setSelectedDept('all');
+        setStatusFilter('all');
+        setQuizFilter('all');
+        setTierFilter('all');
+        setProgressFilter('all');
+        setSortBy('rank');
+    };
 
     const filteredUsers = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
-        return users.filter(u => {
-            if (selectedDept !== 'all' && (u.department || '') !== selectedDept) return false;
+        const filtered = users.filter(u => {
+            const m = u.metrics || {};
+            const dept = (u.department || '').trim();
+
+            if (selectedDept === '__none__' && dept !== '') return false;
+            if (selectedDept !== 'all' && selectedDept !== '__none__' && dept !== selectedDept) return false;
+
+            if (statusFilter === 'active7d' && !(m.weekly_minutes > 0)) return false;
+            if (statusFilter === 'inactive7d' && (m.weekly_minutes > 0)) return false;
+            if (statusFilter === 'streak' && !(m.current_streak > 0)) return false;
+
+            if (quizFilter === 'excellent' && !(m.avg_quiz_score !== null && m.avg_quiz_score >= 85)) return false;
+            if (quizFilter === 'passed' && !(m.avg_quiz_score !== null && m.avg_quiz_score >= 70)) return false;
+            if (quizFilter === 'needs_work' && !(m.avg_quiz_score !== null && m.avg_quiz_score < 70)) return false;
+            if (quizFilter === 'no_quiz' && m.avg_quiz_score !== null) return false;
+
+            if (tierFilter !== 'all' && (u.tier?.id || '') !== tierFilter) return false;
+
+            if (progressFilter === 'completed_course' && !(m.completed_courses > 0)) return false;
+            if (progressFilter === 'in_progress' && !(m.total_courses > 0 && m.completed_courses < m.total_courses)) return false;
+            if (progressFilter === 'no_course' && m.total_courses > 0) return false;
+
             if (!q) return true;
             return (u.full_name || '').toLowerCase().includes(q)
                 || (u.username || '').toLowerCase().includes(q)
-                || (u.department || '').toLowerCase().includes(q);
+                || dept.toLowerCase().includes(q)
+                || (u.education_level || '').toLowerCase().includes(q);
         });
-    }, [users, searchQuery, selectedDept]);
+
+        const sorted = [...filtered];
+        sorted.sort((a, b) => {
+            const ma = a.metrics || {};
+            const mb = b.metrics || {};
+            switch (sortBy) {
+                case 'weekly':
+                    return (mb.weekly_minutes || 0) - (ma.weekly_minutes || 0);
+                case 'growth':
+                    return (mb.growth_pct || 0) - (ma.growth_pct || 0);
+                case 'quiz':
+                    return (mb.avg_quiz_score ?? -1) - (ma.avg_quiz_score ?? -1);
+                case 'sessions':
+                    return (mb.completed_sessions || 0) - (ma.completed_sessions || 0);
+                case 'streak':
+                    return (mb.current_streak || 0) - (ma.current_streak || 0);
+                case 'name':
+                    return (a.full_name || '').localeCompare(b.full_name || '', 'fa');
+                case 'rank':
+                default:
+                    return (a.rank || 999999) - (b.rank || 999999);
+            }
+        });
+        return sorted;
+    }, [users, searchQuery, selectedDept, statusFilter, quizFilter, tierFilter, progressFilter, sortBy]);
 
     const copyInviteCode = () => {
         if (!overview?.admin_username) return;
@@ -802,9 +1173,15 @@ function AdminView({
 
     const handleNavigate = (tab) => {
         setSelectedUserId(null);
+        setPreviewCourseId(null);
         setIsBrowsingGlobal(false);
         setActiveTab(tab);
     };
+
+    const previewCourse = useMemo(
+        () => (previewCourseId ? adminCourses.find(c => c.id === previewCourseId) || null : null),
+        [adminCourses, previewCourseId]
+    );
 
     const importedSourceIds = useMemo(() => {
         const s = new Set();
@@ -956,12 +1333,20 @@ function AdminView({
                                             {overview.departments && Object.keys(overview.departments).length > 0 && (
                                                 <div className="rounded-3xl bg-dark-lighter border border-white/[0.06] p-5">
                                                     <h3 className="text-xs font-extrabold text-slate-300 mb-3">توزیع کاربران بر اساس دپارتمان</h3>
-                                                    <div className="space-y-2">
+                                                    <div className="space-y-1.5">
                                                         {Object.entries(overview.departments).map(([dept, count]) => (
-                                                            <div key={dept} className="flex items-center justify-between text-xs">
-                                                                <span className="text-slate-400 truncate">{dept}</span>
-                                                                <span className="font-bold text-white">{count} نفر</span>
-                                                            </div>
+                                                            <button
+                                                                key={dept}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setSelectedDept(dept === 'تعیین نشده' ? '__none__' : dept);
+                                                                    handleNavigate('users');
+                                                                }}
+                                                                className="w-full flex items-center justify-between text-xs px-2.5 py-1.5 rounded-xl hover:bg-white/[0.04] transition-colors group"
+                                                            >
+                                                                <span className="text-slate-400 group-hover:text-white truncate transition-colors">{dept}</span>
+                                                                <span className="font-bold text-white group-hover:text-primary transition-colors">{count} نفر</span>
+                                                            </button>
                                                         ))}
                                                     </div>
                                                 </div>
@@ -984,36 +1369,200 @@ function AdminView({
                                         </button>
                                     </div>
 
-                                    <div className="flex flex-col sm:flex-row gap-3">
-                                        <div className="relative flex-1">
-                                            <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-                                            <input
-                                                type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-                                                placeholder="جستجو بر اساس نام، نام کاربری یا دپارتمان..."
-                                                className="w-full bg-dark-lighter border border-white/[0.06] rounded-2xl pr-10 pl-4 py-2.5 text-xs text-white focus:outline-none focus:border-primary/40"
-                                            />
+                                    {/* Minimal Modern Filter Toolbar */}
+                                    <div className="rounded-3xl bg-dark-lighter/80 border border-white/[0.06] p-3.5 sm:p-4 space-y-3">
+                                        {/* Row 1: Search + Primary Selects */}
+                                        <div className="flex flex-col lg:flex-row gap-2.5">
+                                            <div className="relative flex-1 min-w-0">
+                                                <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                                                <input
+                                                    type="text"
+                                                    value={searchQuery}
+                                                    onChange={e => setSearchQuery(e.target.value)}
+                                                    placeholder="جستجو نام، نام کاربری، سمت یا دپارتمان..."
+                                                    className="w-full bg-dark/60 border border-white/[0.06] rounded-2xl pr-10 pl-9 py-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-primary/45 transition-colors"
+                                                />
+                                                {searchQuery && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSearchQuery('')}
+                                                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition-colors"
+                                                        title="پاک کردن جستجو"
+                                                    >
+                                                        <X size={13} />
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                                                {/* Department Select */}
+                                                <div className="relative">
+                                                    <Building size={13} className="absolute right-3 top-1/2 -translate-y-1/2 text-primary/80 pointer-events-none" />
+                                                    <select
+                                                        value={selectedDept}
+                                                        onChange={e => setSelectedDept(e.target.value)}
+                                                        aria-label="فیلتر دپارتمان"
+                                                        className={`w-full sm:w-auto appearance-none bg-dark/60 border rounded-2xl pr-8 pl-3.5 py-2.5 text-xs focus:outline-none cursor-pointer transition-colors ${
+                                                            selectedDept !== 'all'
+                                                                ? 'border-primary/45 text-white bg-primary/10'
+                                                                : 'border-white/[0.06] text-slate-200 hover:border-white/15'
+                                                        }`}
+                                                    >
+                                                        <option value="all" className="bg-dark-lighter text-slate-200">همه دپارتمان‌ها ({users.length})</option>
+                                                        {departmentOptions.map(d => (
+                                                            <option key={d.value} value={d.value} className="bg-dark-lighter text-slate-200">
+                                                                {d.label} ({d.count})
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+
+                                                {/* Activity Status Select */}
+                                                <select
+                                                    value={statusFilter}
+                                                    onChange={e => setStatusFilter(e.target.value)}
+                                                    aria-label="فیلتر وضعیت فعالیت"
+                                                    className={`w-full sm:w-auto bg-dark/60 border rounded-2xl px-3.5 py-2.5 text-xs focus:outline-none cursor-pointer transition-colors ${
+                                                        statusFilter !== 'all'
+                                                            ? 'border-emerald-500/45 text-emerald-200 bg-emerald-500/10'
+                                                            : 'border-white/[0.06] text-slate-200 hover:border-white/15'
+                                                    }`}
+                                                >
+                                                    <option value="all" className="bg-dark-lighter text-slate-200">همه وضعیت‌ها</option>
+                                                    <option value="active7d" className="bg-dark-lighter text-slate-200">فعال (۷ روز اخیر)</option>
+                                                    <option value="inactive7d" className="bg-dark-lighter text-slate-200">غیرفعال (۷ روز اخیر)</option>
+                                                    <option value="streak" className="bg-dark-lighter text-slate-200">دارای استریک فعال</option>
+                                                </select>
+
+                                                {/* Sort Select */}
+                                                <select
+                                                    value={sortBy}
+                                                    onChange={e => setSortBy(e.target.value)}
+                                                    aria-label="مرتب‌سازی کاربران"
+                                                    className={`w-full sm:w-auto bg-dark/60 border rounded-2xl px-3.5 py-2.5 text-xs focus:outline-none cursor-pointer transition-colors ${
+                                                        sortBy !== 'rank'
+                                                            ? 'border-sky-500/45 text-sky-200 bg-sky-500/10'
+                                                            : 'border-white/[0.06] text-slate-200 hover:border-white/15'
+                                                    }`}
+                                                >
+                                                    <option value="rank" className="bg-dark-lighter text-slate-200">مرتب‌سازی: رتبه / XP</option>
+                                                    <option value="weekly" className="bg-dark-lighter text-slate-200">مطالعه هفته اخیر</option>
+                                                    <option value="growth" className="bg-dark-lighter text-slate-200">بیشترین رشد</option>
+                                                    <option value="quiz" className="bg-dark-lighter text-slate-200">میانگین آزمون</option>
+                                                    <option value="sessions" className="bg-dark-lighter text-slate-200">جلسات تکمیل‌شده</option>
+                                                    <option value="streak" className="bg-dark-lighter text-slate-200">طول استریک</option>
+                                                    <option value="name" className="bg-dark-lighter text-slate-200">نام (الفبا)</option>
+                                                </select>
+
+                                                {/* More Filters Toggle */}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowMoreFilters(v => !v)}
+                                                    className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition-all ${
+                                                        showMoreFilters || extraActiveFilterCount > 0
+                                                            ? 'bg-primary/15 border-primary/40 text-primary'
+                                                            : 'bg-dark/60 border-white/[0.06] text-slate-300 hover:text-white hover:border-white/15'
+                                                    }`}
+                                                >
+                                                    <SlidersHorizontal size={13} />
+                                                    <span>فیلتر بیشتر</span>
+                                                    {extraActiveFilterCount > 0 && (
+                                                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-white text-[10px] font-black flex items-center justify-center">
+                                                            {extraActiveFilterCount}
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            </div>
                                         </div>
-                                        {departments.length > 0 && (
-                                            <select
-                                                value={selectedDept} onChange={e => setSelectedDept(e.target.value)}
-                                                className="bg-dark-lighter border border-white/[0.06] rounded-2xl px-4 py-2.5 text-xs text-slate-200 focus:outline-none"
-                                            >
-                                                <option value="all">همه دپارتمان‌ها</option>
-                                                {departments.map(d => <option key={d} value={d}>{d}</option>)}
-                                            </select>
+
+                                        {/* Row 2: Collapsible Advanced Filters */}
+                                        {showMoreFilters && (
+                                            <div className="pt-3 border-t border-white/[0.05] grid grid-cols-1 sm:grid-cols-3 gap-2.5 animate-in fade-in duration-150">
+                                                <div>
+                                                    <label className="block text-[10px] font-bold text-slate-500 mb-1 pr-1">عملکرد آزمون</label>
+                                                    <select
+                                                        value={quizFilter}
+                                                        onChange={e => setQuizFilter(e.target.value)}
+                                                        className="w-full bg-dark/60 border border-white/[0.06] rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-primary/45"
+                                                    >
+                                                        <option value="all" className="bg-dark-lighter">همه</option>
+                                                        <option value="excellent" className="bg-dark-lighter">عالی (۸۵٪ به بالا)</option>
+                                                        <option value="passed" className="bg-dark-lighter">قبول (۷۰٪ به بالا)</option>
+                                                        <option value="needs_work" className="bg-dark-lighter">نیاز به تمرین (زیر ۷۰٪)</option>
+                                                        <option value="no_quiz" className="bg-dark-lighter">بدون آزمون ثبت‌شده</option>
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-[10px] font-bold text-slate-500 mb-1 pr-1">سطح کاربری</label>
+                                                    <select
+                                                        value={tierFilter}
+                                                        onChange={e => setTierFilter(e.target.value)}
+                                                        className="w-full bg-dark/60 border border-white/[0.06] rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-primary/45"
+                                                    >
+                                                        <option value="all" className="bg-dark-lighter">همه سطوح</option>
+                                                        <option value="diamond" className="bg-dark-lighter">اسطوره بلو</option>
+                                                        <option value="platinum" className="bg-dark-lighter">استاد</option>
+                                                        <option value="gold" className="bg-dark-lighter">متخصص</option>
+                                                        <option value="silver" className="bg-dark-lighter">کاوشگر</option>
+                                                        <option value="bronze" className="bg-dark-lighter">نوظهور</option>
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-[10px] font-bold text-slate-500 mb-1 pr-1">پیشرفت دوره‌ها</label>
+                                                    <select
+                                                        value={progressFilter}
+                                                        onChange={e => setProgressFilter(e.target.value)}
+                                                        className="w-full bg-dark/60 border border-white/[0.06] rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-primary/45"
+                                                    >
+                                                        <option value="all" className="bg-dark-lighter">همه</option>
+                                                        <option value="completed_course" className="bg-dark-lighter">دارای دوره تکمیل‌شده</option>
+                                                        <option value="in_progress" className="bg-dark-lighter">در حال یادگیری</option>
+                                                        <option value="no_course" className="bg-dark-lighter">بدون دوره</option>
+                                                    </select>
+                                                </div>
+                                            </div>
                                         )}
+
+                                        {/* Results Summary Bar */}
+                                        <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+                                            <span>
+                                                نمایش <strong className="text-white">{filteredUsers.length}</strong> از <strong className="text-slate-300">{users.length}</strong> کاربر
+                                                {selectedDept !== 'all' && (
+                                                    <span className="mr-2 px-2 py-0.5 rounded-lg bg-primary/10 text-purple-200 font-semibold">
+                                                        {selectedDept === '__none__' ? 'تعیین نشده' : selectedDept}
+                                                    </span>
+                                                )}
+                                            </span>
+                                            {hasActiveFilters && (
+                                                <button
+                                                    type="button"
+                                                    onClick={resetUserFilters}
+                                                    className="inline-flex items-center gap-1 text-rose-300 hover:text-rose-200 font-bold transition-colors"
+                                                >
+                                                    <X size={12} />
+                                                    <span>پاک کردن فیلترها</span>
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
 
                                     {filteredUsers.length === 0 ? (
                                         <div className="rounded-3xl bg-dark-lighter/60 border border-dashed border-white/10 py-16 text-center space-y-3">
                                             <Users size={32} className="text-slate-600 mx-auto" />
-                                            <p className="text-sm font-bold text-slate-300">هنوز کاربری در این لیست نیست</p>
-                                            <button onClick={() => setIsAddModalOpen(true)} className="px-4 py-2 rounded-xl bg-primary/20 text-primary text-xs font-bold">+ افزودن اولین کاربر</button>
+                                            <p className="text-sm font-bold text-slate-300">
+                                                {users.length === 0 ? 'هنوز کاربری در این لیست نیست' : 'کاربری با فیلترهای انتخاب‌شده یافت نشد'}
+                                            </p>
+                                            {users.length === 0 ? (
+                                                <button onClick={() => setIsAddModalOpen(true)} className="px-4 py-2 rounded-xl bg-primary/20 text-primary text-xs font-bold">+ افزودن اولین کاربر</button>
+                                            ) : (
+                                                <button onClick={resetUserFilters} className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 text-xs font-bold transition-colors">پاک کردن فیلترها</button>
+                                            )}
                                         </div>
                                     ) : (
                                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                                             {filteredUsers.map(u => {
                                                 const m = u.metrics;
+                                                const isActive7d = m.weekly_minutes > 0;
                                                 return (
                                                     <div
                                                         key={u.user_id}
@@ -1022,12 +1571,28 @@ function AdminView({
                                                     >
                                                         <div className="flex items-start justify-between gap-3">
                                                             <div className="flex items-center gap-3 min-w-0">
-                                                                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary/25 to-indigo-500/20 border border-primary/25 flex items-center justify-center text-sm font-extrabold text-purple-200 shrink-0">
-                                                                    {adminInitials(u.full_name)}
+                                                                <div className="relative shrink-0">
+                                                                    <AdminUserAvatar
+                                                                        src={u.avatar_url}
+                                                                        name={u.full_name}
+                                                                        sizeClass="w-11 h-11"
+                                                                        radiusClass="rounded-2xl"
+                                                                        textClass="text-sm"
+                                                                        ringClass="border border-primary/25"
+                                                                    />
+                                                                    <span
+                                                                        title={isActive7d ? 'فعال در ۷ روز اخیر' : 'بدون فعالیت در ۷ روز اخیر'}
+                                                                        className={`absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-full border-2 border-dark-lighter ${isActive7d ? 'bg-emerald-400' : 'bg-slate-600'}`}
+                                                                    />
                                                                 </div>
                                                                 <div className="min-w-0">
                                                                     <h3 className="text-sm font-extrabold text-white truncate group-hover:text-primary transition-colors">{u.full_name}</h3>
-                                                                    <p className="text-[11px] text-slate-500 truncate">@{u.username}{u.department ? ` · ${u.department}` : ''}</p>
+                                                                    <p className="text-[11px] text-slate-500 truncate">@{u.username}</p>
+                                                                    {u.department && (
+                                                                        <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-[10px] text-slate-300 font-semibold truncate max-w-full">
+                                                                            {u.department}
+                                                                        </span>
+                                                                    )}
                                                                 </div>
                                                             </div>
                                                             <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-black shrink-0">#{u.rank}</span>
@@ -1061,46 +1626,289 @@ function AdminView({
                             )}
 
                             {/* ── 3. LEADERBOARD ── */}
-                            {activeTab === 'leaderboard' && (
-                                <div className="space-y-5 animate-in fade-in duration-300">
-                                    <div>
-                                        <h1 className="text-2xl font-extrabold text-white tracking-tight">رتبه‌بندی کاربران</h1>
-                                        <p className="text-xs text-slate-400 mt-1">مقایسه عملکرد کاربران بر اساس آزمون، جلسات تکمیل‌شده، تعامل با مربی و تداوم مطالعه</p>
-                                    </div>
-                                    <div className="rounded-3xl bg-dark-lighter border border-white/[0.06] overflow-hidden">
-                                        {users.length === 0 ? (
-                                            <div className="py-16 text-center text-xs text-slate-500">کاربری برای رتبه‌بندی ثبت نشده است.</div>
-                                        ) : (
-                                            <div className="divide-y divide-white/[0.04]">
-                                                {users.map(u => (
-                                                    <div key={u.user_id} onClick={() => openUserDetail(u.user_id)} className="px-5 py-4 flex items-center justify-between gap-4 hover:bg-white/[0.03] cursor-pointer transition-colors">
-                                                        <div className="flex items-center gap-3.5 min-w-0">
-                                                            <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${
-                                                                u.rank === 1 ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30' :
-                                                                u.rank === 2 ? 'bg-slate-300/15 text-slate-200' :
-                                                                u.rank === 3 ? 'bg-orange-400/15 text-orange-300' :
-                                                                'bg-white/[0.04] text-slate-400'
-                                                            }`}>
-                                                                {u.rank === 1 ? <Crown size={15} /> : u.rank}
-                                                            </div>
-                                                            <div className="min-w-0">
-                                                                <div className="text-sm font-bold text-white truncate">{u.full_name}</div>
-                                                                <div className="text-[11px] text-slate-500">@{u.username}{u.department ? ` · ${u.department}` : ''} · سطح {u.level}</div>
-                                                            </div>
-                                                        </div>
-                                                        <div className="flex items-center gap-5 shrink-0 text-xs">
-                                                            <span className="hidden sm:inline text-slate-400">{u.metrics.completed_sessions} جلسه</span>
-                                                            <span className="hidden md:inline text-emerald-400">{u.metrics.avg_quiz_score !== null ? `${u.metrics.avg_quiz_score}% آزمون` : '—'}</span>
-                                                            <span className="hidden md:inline text-slate-400">{u.metrics.coach_messages} چت بلو</span>
-                                                            <span className="font-black text-amber-400 min-w-[74px] text-left">{u.total_xp.toLocaleString('fa-IR')} XP</span>
-                                                        </div>
-                                                    </div>
-                                                ))}
+                            {activeTab === 'leaderboard' && (() => {
+                                const topThree = users.slice(0, 3);
+                                const podiumOrder = topThree.length >= 3
+                                    ? [topThree[1], topThree[0], topThree[2]]
+                                    : topThree.length === 2
+                                        ? [topThree[1], topThree[0]]
+                                        : topThree;
+                                const maxXp = Math.max(1, users[0]?.total_xp || 1);
+
+                                return (
+                                    <div className="space-y-6 animate-in fade-in duration-300">
+                                        {/* Header */}
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+                                                    <Trophy size={21} />
+                                                </div>
+                                                <div>
+                                                    <h1 className="text-2xl font-extrabold text-white tracking-tight">رتبه‌بندی کاربران</h1>
+                                                    <p className="text-xs text-slate-400 mt-0.5">عملکرد کامل کاربران بر اساس آزمون، جلسات، تعامل با مربی و تداوم مطالعه</p>
+                                                </div>
                                             </div>
+                                            <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-2 rounded-2xl bg-dark-lighter border border-white/[0.06] text-xs text-slate-300">
+                                                <Users size={14} className="text-primary" />
+                                                <span><strong className="text-white">{users.length}</strong> شرکت‌کننده</span>
+                                            </div>
+                                        </div>
+
+                                        {users.length === 0 ? (
+                                            <div className="rounded-3xl bg-dark-lighter/70 border border-dashed border-white/10 py-16 text-center text-xs text-slate-500">
+                                                کاربری برای رتبه‌بندی ثبت نشده است.
+                                            </div>
+                                        ) : (
+                                            <>
+                                                {/* Top 3 Podium */}
+                                                {topThree.length >= 1 && (
+                                                    <div className={`grid grid-cols-1 gap-4 items-end pt-2 ${
+                                                        topThree.length === 1 ? 'md:grid-cols-1 max-w-sm mx-auto' :
+                                                        topThree.length === 2 ? 'md:grid-cols-2 max-w-2xl mx-auto' :
+                                                        'md:grid-cols-3'
+                                                    }`}>
+                                                        {podiumOrder.map((u) => {
+                                                            const m = u.metrics || {};
+                                                            const isFirst = u.rank === 1;
+                                                            const isSecond = u.rank === 2;
+                                                            const cardStyle = isFirst
+                                                                ? 'from-amber-400/[0.14] via-amber-500/[0.05] to-dark-lighter border-amber-400/35 shadow-[0_14px_40px_rgba(245,158,11,0.12)] md:-mt-4 md:py-7'
+                                                                : isSecond
+                                                                    ? 'from-slate-300/[0.11] via-slate-400/[0.04] to-dark-lighter border-slate-300/25'
+                                                                    : 'from-orange-400/[0.11] via-orange-500/[0.04] to-dark-lighter border-orange-400/25';
+                                                            const ringStyle = isFirst
+                                                                ? 'ring-2 ring-amber-400/80 shadow-[0_8px_24px_rgba(245,158,11,0.25)]'
+                                                                : isSecond
+                                                                    ? 'ring-2 ring-slate-300/60'
+                                                                    : 'ring-2 ring-orange-400/60';
+                                                            const badgeBg = isFirst
+                                                                ? 'bg-amber-400 text-slate-950'
+                                                                : isSecond
+                                                                    ? 'bg-slate-200 text-slate-950'
+                                                                    : 'bg-orange-400 text-slate-950';
+                                                            const tStyle = ADMIN_TIER_STYLES[u.tier?.id] || ADMIN_TIER_STYLES.bronze;
+
+                                                            return (
+                                                                <div
+                                                                    key={u.user_id}
+                                                                    onClick={() => openUserDetail(u.user_id)}
+                                                                    className={`group cursor-pointer rounded-3xl bg-gradient-to-b ${cardStyle} border p-5 flex flex-col items-center text-center transition-all duration-300 hover:-translate-y-1`}
+                                                                >
+                                                                    <div className="h-5 mb-1 flex items-center justify-center">
+                                                                        {isFirst ? (
+                                                                            <Crown size={20} className="text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]" />
+                                                                        ) : (
+                                                                            <span className="text-[10px] font-bold text-slate-500">نفر {u.rank === 2 ? 'دوم' : 'سوم'}</span>
+                                                                        )}
+                                                                    </div>
+
+                                                                    <div className="relative mb-3.5">
+                                                                        <AdminUserAvatar
+                                                                            src={u.avatar_url}
+                                                                            name={u.full_name}
+                                                                            sizeClass={isFirst ? 'w-20 h-20' : 'w-16 h-16'}
+                                                                            radiusClass="rounded-3xl"
+                                                                            textClass={isFirst ? 'text-xl' : 'text-lg'}
+                                                                            ringClass={ringStyle}
+                                                                        />
+                                                                        <span className={`absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full text-[10px] font-black shadow-md ${badgeBg}`}>
+                                                                            #{u.rank}
+                                                                        </span>
+                                                                    </div>
+
+                                                                    <h3 className="text-sm font-extrabold text-white mt-2 truncate max-w-full group-hover:text-primary transition-colors">
+                                                                        {u.full_name}
+                                                                    </h3>
+                                                                    <p className="text-[11px] text-slate-500 mt-0.5 truncate max-w-full">
+                                                                        @{u.username}{u.department ? ` · ${u.department}` : ''}
+                                                                    </p>
+
+                                                                    <div className="mt-2.5 flex items-center gap-1.5 flex-wrap justify-center">
+                                                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${tStyle}`}>
+                                                                            سطح {u.level} · {u.tier?.label}
+                                                                        </span>
+                                                                    </div>
+
+                                                                    <div className="mt-3.5 flex items-baseline gap-1">
+                                                                        <span className={`font-black text-amber-400 ${isFirst ? 'text-2xl' : 'text-xl'}`}>
+                                                                            {u.total_xp.toLocaleString('fa-IR')}
+                                                                        </span>
+                                                                        <span className="text-[10px] font-bold text-slate-500">XP</span>
+                                                                    </div>
+
+                                                                    <div className="w-full grid grid-cols-4 gap-1.5 mt-4 pt-3.5 border-t border-white/[0.06] text-center">
+                                                                        <div>
+                                                                            <div className="text-[11px] font-extrabold text-white">{m.completed_sessions || 0}</div>
+                                                                            <div className="text-[9px] text-slate-500">جلسه</div>
+                                                                        </div>
+                                                                        <div>
+                                                                            <div className="text-[11px] font-extrabold text-emerald-400">{m.avg_quiz_score !== null ? `${m.avg_quiz_score}%` : '—'}</div>
+                                                                            <div className="text-[9px] text-slate-500">آزمون</div>
+                                                                        </div>
+                                                                        <div>
+                                                                            <div className="text-[11px] font-extrabold text-orange-400">{m.current_streak || 0}</div>
+                                                                            <div className="text-[9px] text-slate-500">استریک</div>
+                                                                        </div>
+                                                                        <div>
+                                                                            <div className="text-[11px] font-extrabold text-sky-400">{m.study_minutes || 0}</div>
+                                                                            <div className="text-[9px] text-slate-500">دقیقه</div>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+
+                                                {/* Complete Ranking Table */}
+                                                <div className="rounded-3xl bg-dark-lighter/90 border border-white/[0.06] overflow-hidden">
+                                                    <div className="px-5 py-3.5 border-b border-white/[0.05] flex items-center justify-between">
+                                                        <h3 className="text-sm font-extrabold text-white">جدول کامل رتبه‌بندی</h3>
+                                                        <span className="text-[11px] text-slate-500">برای مشاهده تحلیل کامل روی هر کاربر کلیک کنید</span>
+                                                    </div>
+
+                                                    {/* Desktop Column Headers */}
+                                                    <div className="hidden lg:grid lg:grid-cols-12 items-center gap-3 px-5 py-2.5 bg-white/[0.015] border-b border-white/[0.04] text-[10px] font-bold text-slate-500">
+                                                        <div className="col-span-4">رتبه / کاربر</div>
+                                                        <div className="col-span-1 text-center">جلسات</div>
+                                                        <div className="col-span-1 text-center">آزمون</div>
+                                                        <div className="col-span-1 text-center">چت بلو</div>
+                                                        <div className="col-span-1 text-center">مطالعه</div>
+                                                        <div className="col-span-1 text-center">استریک</div>
+                                                        <div className="col-span-1 text-center">رشد</div>
+                                                        <div className="col-span-2 text-left pl-1">امتیاز کل</div>
+                                                    </div>
+
+                                                    <div className="divide-y divide-white/[0.04]">
+                                                        {users.map((u) => {
+                                                            const m = u.metrics || {};
+                                                            const isActive7d = m.weekly_minutes > 0;
+                                                            const tStyle = ADMIN_TIER_STYLES[u.tier?.id] || ADMIN_TIER_STYLES.bronze;
+                                                            const xpPct = Math.max(4, Math.min(100, Math.round((u.total_xp / maxXp) * 100)));
+                                                            return (
+                                                                <div
+                                                                    key={u.user_id}
+                                                                    onClick={() => openUserDetail(u.user_id)}
+                                                                    className="px-5 py-3.5 grid grid-cols-1 lg:grid-cols-12 items-center gap-3 hover:bg-white/[0.03] cursor-pointer transition-colors group"
+                                                                >
+                                                                    {/* Rank + Avatar + Identity */}
+                                                                    <div className="lg:col-span-4 flex items-center gap-3 min-w-0">
+                                                                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${
+                                                                            u.rank === 1 ? 'bg-amber-400/20 text-amber-300 border border-amber-400/35' :
+                                                                            u.rank === 2 ? 'bg-slate-300/15 text-slate-200 border border-slate-300/25' :
+                                                                            u.rank === 3 ? 'bg-orange-400/15 text-orange-300 border border-orange-400/25' :
+                                                                            'bg-white/[0.04] text-slate-400'
+                                                                        }`}>
+                                                                            {u.rank === 1 ? <Crown size={14} /> : u.rank}
+                                                                        </div>
+
+                                                                        <div className="relative shrink-0">
+                                                                            <AdminUserAvatar
+                                                                                src={u.avatar_url}
+                                                                                name={u.full_name}
+                                                                                sizeClass="w-10 h-10"
+                                                                                radiusClass="rounded-2xl"
+                                                                                textClass="text-xs"
+                                                                                ringClass={
+                                                                                    u.rank === 1 ? 'ring-1 ring-amber-400/50' :
+                                                                                    u.rank === 2 ? 'ring-1 ring-slate-300/40' :
+                                                                                    u.rank === 3 ? 'ring-1 ring-orange-400/40' :
+                                                                                    'ring-1 ring-white/10'
+                                                                                }
+                                                                            />
+                                                                            <span
+                                                                                title={isActive7d ? 'فعال در ۷ روز اخیر' : 'بدون فعالیت در ۷ روز اخیر'}
+                                                                                className={`absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-full border-2 border-dark-lighter ${isActive7d ? 'bg-emerald-400' : 'bg-slate-600'}`}
+                                                                            />
+                                                                        </div>
+
+                                                                        <div className="min-w-0 flex-1">
+                                                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                                                <span className="text-sm font-bold text-white truncate group-hover:text-primary transition-colors">{u.full_name}</span>
+                                                                                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${tStyle}`}>
+                                                                                    سطح {u.level}
+                                                                                </span>
+                                                                                {u.badges && u.badges.length > 0 && (
+                                                                                    <span
+                                                                                        title={u.badges.map(b => b.title).join('، ')}
+                                                                                        className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-400/90"
+                                                                                    >
+                                                                                        <Star size={10} />
+                                                                                        {u.badges.length}
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                            <div className="text-[11px] text-slate-500 flex items-center gap-1.5 truncate mt-0.5">
+                                                                                <span>@{u.username}</span>
+                                                                                {u.department && <span>· {u.department}</span>}
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+
+                                                                    {/* Complete Metrics (Desktop columns) */}
+                                                                    <div className="hidden lg:block lg:col-span-1 text-center text-xs">
+                                                                        <span className="font-bold text-white">{m.completed_sessions}</span>
+                                                                        <span className="text-slate-600 text-[10px]">/{m.total_sessions || 0}</span>
+                                                                    </div>
+                                                                    <div className="hidden lg:block lg:col-span-1 text-center text-xs font-bold">
+                                                                        {m.avg_quiz_score !== null ? (
+                                                                            <span className={m.avg_quiz_score >= 85 ? 'text-emerald-400' : m.avg_quiz_score >= 70 ? 'text-sky-300' : 'text-amber-300'}>
+                                                                                {m.avg_quiz_score}%
+                                                                            </span>
+                                                                        ) : (
+                                                                            <span className="text-slate-600">—</span>
+                                                                        )}
+                                                                    </div>
+                                                                    <div className="hidden lg:block lg:col-span-1 text-center text-xs text-slate-300 font-semibold">
+                                                                        {m.coach_messages || 0}
+                                                                    </div>
+                                                                    <div className="hidden lg:block lg:col-span-1 text-center text-xs text-sky-300/90 font-semibold">
+                                                                        {m.study_minutes || 0}<span className="text-[10px] text-slate-500 mr-0.5">د</span>
+                                                                    </div>
+                                                                    <div className="hidden lg:flex lg:col-span-1 items-center justify-center gap-1 text-xs font-bold text-orange-400">
+                                                                        <Flame size={12} />
+                                                                        <span>{m.current_streak || 0}</span>
+                                                                    </div>
+                                                                    <div className="hidden lg:block lg:col-span-1 text-center text-[11px] font-bold">
+                                                                        <span className={m.growth_pct > 0 ? 'text-emerald-400' : m.growth_pct < 0 ? 'text-rose-400' : 'text-slate-500'}>
+                                                                            {m.growth_pct > 0 ? `+${m.growth_pct}%` : `${m.growth_pct || 0}%`}
+                                                                        </span>
+                                                                    </div>
+
+                                                                    {/* Mobile compact metrics + XP */}
+                                                                    <div className="flex lg:hidden items-center justify-between gap-2 text-[11px] text-slate-400 pr-11">
+                                                                        <div className="flex items-center gap-3 flex-wrap">
+                                                                            <span className="flex items-center gap-1"><CheckCircle size={11} className="text-emerald-400" />{m.completed_sessions}</span>
+                                                                            <span className="flex items-center gap-1"><Award size={11} className="text-amber-400" />{m.avg_quiz_score !== null ? `${m.avg_quiz_score}%` : '—'}</span>
+                                                                            <span className="flex items-center gap-1"><Bot size={11} className="text-primary" />{m.coach_messages || 0}</span>
+                                                                            <span className="flex items-center gap-1"><Clock size={11} className="text-sky-400" />{m.study_minutes || 0}د</span>
+                                                                            <span className="flex items-center gap-1"><Flame size={11} className="text-orange-400" />{m.current_streak || 0}</span>
+                                                                        </div>
+                                                                        <span className="font-black text-amber-400 text-xs shrink-0">{u.total_xp.toLocaleString('fa-IR')} XP</span>
+                                                                    </div>
+
+                                                                    {/* Desktop XP + Relative Bar */}
+                                                                    <div className="hidden lg:flex lg:col-span-2 flex-col items-end gap-1.5 pl-1">
+                                                                        <div className="text-sm font-black text-amber-400 leading-none">
+                                                                            {u.total_xp.toLocaleString('fa-IR')} <span className="text-[10px] font-semibold text-slate-500">XP</span>
+                                                                        </div>
+                                                                        <div className="w-24 h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                                                                            <div
+                                                                                className={`h-full rounded-full ${u.rank === 1 ? 'bg-gradient-to-l from-amber-400 to-orange-500' : 'bg-gradient-to-l from-primary to-indigo-400'}`}
+                                                                                style={{ width: `${xpPct}%` }}
+                                                                            />
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            </>
                                         )}
                                     </div>
-                                </div>
-                            )}
+                                );
+                            })()}
 
                             {/* ── 4. SPECIAL COURSES ── */}
                             {activeTab === 'courses' && isBrowsingGlobal && (
@@ -1113,7 +1921,16 @@ function AdminView({
                                     backLabel="بازگشت به دوره‌های اختصاصی"
                                 />
                             )}
-                            {activeTab === 'courses' && !isBrowsingGlobal && (
+                            {activeTab === 'courses' && !isBrowsingGlobal && previewCourse && (
+                                <AdminCoursePreview
+                                    course={previewCourse}
+                                    totalUsersCount={users.length}
+                                    onBack={() => setPreviewCourseId(null)}
+                                    onAssign={() => setAssignCourseModalTarget(previewCourse)}
+                                    showToast={showToast}
+                                />
+                            )}
+                            {activeTab === 'courses' && !isBrowsingGlobal && !previewCourse && (
                                 <div className="space-y-5 animate-in fade-in duration-300">
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                         <div>
@@ -1218,25 +2035,79 @@ function AdminView({
                                             هنوز دوره اختصاصی نساخته‌اید. از دکمه‌های بالا یک دوره ایجاد و به کاربران تخصیص دهید.
                                         </div>
                                     ) : (
-                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                            {adminCourses.map(c => (
-                                                <div key={c.id} className="rounded-3xl bg-dark-lighter border border-white/[0.06] p-5 flex flex-col justify-between gap-4">
-                                                    <div>
-                                                        <div className="flex items-center justify-between gap-2 mb-2">
-                                                            <span className="px-2.5 py-0.5 rounded-lg bg-primary/15 text-primary text-[10px] font-bold">{c.level || 'اختصاصی'}</span>
-                                                            <span className="text-[11px] text-slate-400">{c.sessions} جلسه</span>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                            {adminCourses.map(c => {
+                                                const cc = getCourseColor(c.color);
+                                                const totalUsersCount = users.length;
+                                                const assignPct = totalUsersCount > 0 ? Math.min(100, Math.round(((c.assigned_count || 0) / totalUsersCount) * 100)) : 0;
+                                                const allAssigned = totalUsersCount > 0 && c.assigned_count >= totalUsersCount;
+                                                return (
+                                                    <div
+                                                        key={c.id}
+                                                        onClick={() => setPreviewCourseId(c.id)}
+                                                        className={`h-full flex flex-col bg-dark-lighter border ${cc.classes.border} p-6 rounded-[2rem] cursor-pointer ${cc.classes.hoverBorder} transition-all duration-300 group relative shadow-lg shadow-black/20 ${cc.classes.shadowHover}`}
+                                                    >
+                                                        {c.cover_image && (
+                                                            <div className="w-full h-32 md:h-36 rounded-[1.5rem] mb-4 overflow-hidden relative shadow-inner shrink-0">
+                                                                <img
+                                                                    src={c.cover_image}
+                                                                    alt={c.title}
+                                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+                                                                />
+                                                                <div className="absolute inset-0 bg-gradient-to-t from-dark-lighter via-dark-lighter/20 to-transparent" />
+                                                                <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1 bg-black/50 border border-amber-400/30 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-bold text-amber-300 shadow-sm">
+                                                                    <Shield size={11} /> {c.source_course_id ? 'دوره عمومی' : 'دوره اختصاصی'}
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                        {!c.cover_image && (
+                                                            <div className="mb-2 flex items-center gap-1.5">
+                                                                <span className="inline-flex items-center gap-1 bg-amber-500/15 border border-amber-400/25 px-2.5 py-0.5 rounded-full text-[10px] font-bold text-amber-300">
+                                                                    <Shield size={10} /> {c.source_course_id ? 'دوره عمومی' : 'دوره اختصاصی'}
+                                                                </span>
+                                                            </div>
+                                                        )}
+
+                                                        <div className="flex justify-between items-start gap-2 mb-4 flex-1">
+                                                            <h3 className={`text-lg font-bold leading-snug line-clamp-2 ${cc.classes.hoverText} transition-colors pr-1 text-slate-100 flex-1 ${isEnglish(c.short_title || c.title) ? 'ltr-content' : ''}`}>
+                                                                {c.short_title || c.title}
+                                                            </h3>
+                                                            <Trophy
+                                                                className={allAssigned ? 'text-yellow-500 drop-shadow-[0_0_8px_rgba(234,179,8,0.5)] shrink-0' : 'text-slate-600 shrink-0'}
+                                                                size={22}
+                                                            />
                                                         </div>
-                                                        <h4 className="text-sm font-extrabold text-white line-clamp-2">{c.title}</h4>
-                                                        {c.description && <p className="text-xs text-slate-400 mt-1.5 line-clamp-2 leading-relaxed">{c.description}</p>}
+
+                                                        <div className="mt-auto">
+                                                            <div className="w-full bg-dark-lightest/50 h-2 rounded-full overflow-hidden shadow-inner">
+                                                                <div
+                                                                    className={`bg-gradient-to-r ${cc.classes.from} ${cc.classes.to} h-full transition-all duration-700 ease-out ${cc.classes.dropShadow}`}
+                                                                    style={{ width: `${assignPct}%` }}
+                                                                />
+                                                            </div>
+                                                            <div className="flex justify-between items-center mt-3 pr-1 gap-2">
+                                                                <p className="text-xs text-slate-400 font-medium truncate">
+                                                                    تخصیص به <strong className="text-slate-200">{c.assigned_count}</strong>{totalUsersCount > 0 ? ` از ${totalUsersCount}` : ''} کاربر
+                                                                </p>
+                                                                <div className="flex items-center gap-3 text-[10px] text-slate-500 font-medium shrink-0">
+                                                                    {c.level && <span className="flex items-center gap-1"><BarChart size={12} /> {c.level}</span>}
+                                                                    <span className="flex items-center gap-1"><BookOpen size={12} /> {c.sessions} درس</span>
+                                                                </div>
+                                                            </div>
+                                                            <div className="mt-3 pt-3 border-t border-white/[0.05] flex items-center justify-between">
+                                                                <span className="text-[11px] font-bold text-slate-400">{assignPct}% پوشش کاربران</span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => { e.stopPropagation(); setAssignCourseModalTarget(c); }}
+                                                                    className={`px-3.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-primary/25 border border-white/[0.08] hover:border-primary/40 text-xs font-bold text-slate-100 hover:text-white transition-all`}
+                                                                >
+                                                                    تخصیص دوره
+                                                                </button>
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                    <div className="flex items-center justify-between pt-3 border-t border-white/[0.05]">
-                                                        <span className="text-[11px] text-emerald-400 font-bold">تخصیص به {c.assigned_count} کاربر</span>
-                                                        <button onClick={() => setAssignCourseModalTarget(c)} className="px-3.5 py-1.5 rounded-xl bg-primary/20 hover:bg-primary/30 text-primary text-xs font-bold">
-                                                            تخصیص
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     )}
                                 </div>
