@@ -266,3 +266,254 @@ def get_insights(
         models.KnowledgeInsight.user_id == current_user.id
     ).order_by(models.KnowledgeInsight.id.desc()).all()
     return insights
+
+
+# ─── Token-Efficient Smart Learning Path Recommendations ───────────────────
+
+_DEPT_FALLBACK_PATHS = {
+    "فنی و R&D": [
+        {"title": "معماری سیستم و طراحی مقیاس‌پذیر", "reason": "ارتقای دید مهندسی", "level": "intermediate"},
+        {"title": "تست‌نویسی خودکار و تضمین کیفیت", "reason": "افزایش کیفیت محصول", "level": "intermediate"},
+        {"title": "تحلیل و پاک‌سازی داده‌های فنی", "reason": "هم‌راستا با دپارتمان فنی", "level": "beginner"},
+        {"title": "مدیریت پروژه چابک برای تیم‌های فنی", "reason": "رشد مهارت تیمی", "level": "intermediate"},
+    ],
+    "بازرگانی خارجی": [
+        {"title": "تحلیل و مقایسه حرفه‌ای پرفورما", "reason": "مهارت کلیدی بازرگانی", "level": "intermediate"},
+        {"title": "مذاکره تجاری و مکاتبات بین‌المللی", "reason": "ارتقای اثربخشی مذاکرات", "level": "intermediate"},
+        {"title": "مدیریت زنجیره تامین و اینکوترمز", "reason": "هم‌راستا با دپارتمان شما", "level": "beginner"},
+        {"title": "داشبوردسازی داده‌های واردات در اکسل", "reason": "تصمیم‌گیری داده‌محور", "level": "intermediate"},
+    ],
+    "فروش و CRM": [
+        {"title": "تحلیل داده‌های فروش و نرخ تبدیل", "reason": "بهبود عملکرد فروش", "level": "intermediate"},
+        {"title": "تکنیک‌های حرفه‌ای مذاکره و متقاعدسازی", "reason": "مهارت محوری CRM", "level": "intermediate"},
+        {"title": "مدیریت تجربه مشتری و وفادارسازی", "reason": "هم‌راستا با دپارتمان شما", "level": "beginner"},
+        {"title": "گزارش‌گیری سریع مشتریان با هوش مصنوعی", "reason": "افزایش بهره‌وری روزانه", "level": "beginner"},
+    ],
+    "مالی و حسابداری": [
+        {"title": "اتوماسیون گزارش‌های مالی با اکسل", "reason": "صرفه‌جویی در زمان مغایرت‌گیری", "level": "intermediate"},
+        {"title": "تحلیل صورت‌های مالی و شاخص‌های کلیدی", "reason": "ارتقای تحلیلگری مالی", "level": "intermediate"},
+        {"title": "مبانی کنترل بودجه و جریان نقدینگی", "reason": "مهارت راهبردی مالی", "level": "beginner"},
+        {"title": "کاربرد هوش مصنوعی در حسابداری مدرن", "reason": "افزایش دقت و سرعت", "level": "beginner"},
+    ],
+    "منابع انسانی (HR)": [
+        {"title": "مصاحبه رفتاری و جذب هوشمند استعداد", "reason": "مهارت کلیدی HR", "level": "intermediate"},
+        {"title": "تحلیل داده‌های منابع انسانی (HR Analytics)", "reason": "تصمیم‌گیری داده‌محور", "level": "intermediate"},
+        {"title": "طراحی مسیر رشد و حفظ سرمایه انسانی", "reason": "هم‌راستا با دپارتمان شما", "level": "beginner"},
+        {"title": "استفاده از AI در غربال رزومه و آموزش", "reason": "افزایش بهره‌وری تیم", "level": "beginner"},
+    ],
+    "طراحی گرافیک و محتوا": [
+        {"title": "استراتژی محتوا و داستان‌سرایی برند", "reason": "ارتقای اثربخشی محتوا", "level": "intermediate"},
+        {"title": "طراحی سیستم بصری و کاتالوگ مدرن", "reason": "هم‌راستا با دپارتمان شما", "level": "intermediate"},
+        {"title": "تولید محتوای سریع با ابزارهای هوش مصنوعی", "reason": "افزایش سرعت خلاقیت", "level": "beginner"},
+        {"title": "مبانی UX Writing و طراحی کاربرمحور", "reason": "رشد مهارت تخصصی", "level": "beginner"},
+    ],
+}
+
+_DEFAULT_FALLBACK_PATHS = [
+    {"title": "پایتون کاربردی از صفر تا پروژه", "reason": "پایه قدرتمند برای رشد شغلی", "level": "beginner"},
+    {"title": "تحلیل داده و اکسل پیشرفته", "reason": "مهارت کلیدی در هر تیمی", "level": "intermediate"},
+    {"title": "مهارت‌های هوش مصنوعی و پرامپت‌نویسی", "reason": "افزایش چندبرابری بهره‌وری", "level": "beginner"},
+    {"title": "تفکر سیستمی و حل مسئله حرفه‌ای", "reason": "تقویت تصمیم‌گیری", "level": "intermediate"},
+]
+
+
+def _normalize_rec_item(raw) -> dict:
+    """Normalizes either a string or a structured dict recommendation into a unified full-course card payload."""
+    if isinstance(raw, dict):
+        title = str(raw.get("title") or raw.get("topic") or "").strip()
+        reason = str(raw.get("reason") or "مسیر جامع پیشنهادی بر اساس کل سابقه یادگیری شما").strip()
+        level = str(raw.get("level") or "default").strip()
+        raw_areas = raw.get("focus_areas") or raw.get("modules") or []
+        focus_areas = [str(a).strip() for a in raw_areas if str(a).strip()][:3] if isinstance(raw_areas, list) else []
+    else:
+        title = str(raw or "").strip()
+        reason = "دوره جامع پیشنهادی بر اساس کل پروفایل و گراف دانش شما"
+        level = "default"
+        focus_areas = []
+    if level not in ("default", "beginner", "intermediate", "expert", "high_expert"):
+        level = "default"
+    areas_clause = f" شامل محورهای: {'، '.join(focus_areas)}." if focus_areas else ""
+    return {
+        "title": title,
+        "reason": reason,
+        "level": level,
+        "focus_areas": focus_areas,
+        "prompt": f"می‌خواهم یک دوره کامل، جامع و چندفصلی در مورد «{title}» یاد بگیرم.{areas_clause} لطفاً بر اساس سطح، سابقه و هدف یادگیری من طراحی‌اش کن.",
+    }
+
+
+@router.get("/recommendations")
+def get_recommendations(
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """
+    Returns cached personalized learning-path course recommendations (0 LLM tokens).
+    Falls back to department/profile-aware suggestions for brand-new users.
+    """
+    profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == current_user.id).first()
+    items = []
+    source = "fallback"
+
+    if profile and profile.cognitive_profile and profile.cognitive_profile.recommended_topics_json:
+        try:
+            raw_list = json.loads(profile.cognitive_profile.recommended_topics_json)
+            if isinstance(raw_list, list) and len(raw_list) > 0:
+                items = [_normalize_rec_item(r) for r in raw_list if r]
+                items = [it for it in items if it["title"]][:6]
+                if items:
+                    source = "profile"
+        except Exception:
+            pass
+
+    if not items:
+        dept = (profile.department if profile else "") or ""
+        fallback_list = _DEPT_FALLBACK_PATHS.get(dept, _DEFAULT_FALLBACK_PATHS)
+        items = [_normalize_rec_item(r) for r in fallback_list]
+        source = "department" if dept in _DEPT_FALLBACK_PATHS else "default"
+
+    return {"source": source, "recommendations": items}
+
+
+@router.post("/recommendations/refresh")
+def refresh_recommendations(
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """
+    Ultra-low-token holistic AI refresh of full-course learning-path recommendations.
+    Summarizes the user's ENTIRE history compactly (all courses + completion %,
+    full knowledge graph bucketed by mastery, aggregated quiz weak concepts, and bio/cognitive traits)
+    with NO full lesson texts or chat logs. Saves results to CognitiveProfile.recommended_topics_json
+    so subsequent reads cost 0 tokens.
+    """
+    profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == current_user.id).first()
+    if not profile:
+        raise HTTPException(status_code=404, detail="پروفایل کاربر یافت نشد")
+
+    # 1. Compact full biography & cognitive traits
+    dept = profile.department or "عمومی"
+    edu = (profile.education_level or "")[:60]
+    bg = (profile.background_experience or "")[:120]
+    goals = (profile.primary_goals or "")[:120]
+
+    strengths, interests, style_summary = [], [], ""
+    if profile.cognitive_profile:
+        cp = profile.cognitive_profile
+        style_summary = (cp.learning_style_summary or "")[:120]
+        try:
+            strengths = json.loads(cp.strength_areas_json) if cp.strength_areas_json else []
+        except Exception:
+            strengths = []
+        try:
+            interests = json.loads(cp.interests_json) if cp.interests_json else []
+        except Exception:
+            interests = []
+
+    # 2. ALL user courses in compact "Title(X%)" format (no lesson bodies)
+    all_courses = db.query(models.Course).filter(models.Course.user_id == current_user.id).order_by(models.Course.id.asc()).all()
+    course_entries = []
+    for c in all_courses:
+        name = (c.short_title or c.title or "").strip()
+        if not name:
+            continue
+        items = c.items or []
+        pct = round((sum(1 for it in items if it.is_completed) / len(items)) * 100) if items else 0
+        course_entries.append(f"{name}({pct}%)")
+
+    # 3. FULL knowledge graph compressed into mastery buckets
+    all_nodes = (
+        db.query(models.KnowledgeNode)
+        .filter(models.KnowledgeNode.user_id == profile.id)
+        .order_by(models.KnowledgeNode.mastery_score.desc())
+        .all()
+    )
+    mastered, developing, weak_nodes = [], [], []
+    for n in all_nodes:
+        sc = float(n.mastery_score or 0.0)
+        label = f"{n.concept}({int(round(sc * 100))}%)"
+        if sc >= 0.65:
+            mastered.append(label)
+        elif sc >= 0.30:
+            developing.append(label)
+        else:
+            weak_nodes.append(label)
+
+    # 4. Aggregated weak concepts across ALL quiz attempts (deduplicated, capped)
+    quiz_attempts = db.query(models.QuizAttempt).filter(models.QuizAttempt.user_id == current_user.id).all()
+    quiz_weak_counts = {}
+    for qa in quiz_attempts:
+        try:
+            for wc in (json.loads(qa.weak_concepts_json) if qa.weak_concepts_json else []):
+                wc_s = str(wc).strip()
+                if wc_s:
+                    quiz_weak_counts[wc_s] = quiz_weak_counts.get(wc_s, 0) + 1
+        except Exception:
+            pass
+    top_quiz_gaps = [k for k, _ in sorted(quiz_weak_counts.items(), key=lambda x: x[1], reverse=True)[:6]]
+
+    ai_cfg = resolve_user_ai_config(db, current_user.id)
+    api_key = ai_cfg["api_key"]
+    model_name = ai_cfg["knowledge_model"]
+
+    prompt = (
+        "You are Blue Learn's senior curriculum strategist.\n"
+        "Analyze the user's ENTIRE learning journey and recommend EXACTLY 5 FULL, COMPREHENSIVE next-course concepts in fluent Persian.\n"
+        "CRITICAL RULES:\n"
+        "- Each MUST be substantial enough to become a complete multi-chapter course (6-14 sessions), NOT a tiny tip or single-lesson topic.\n"
+        "- DO NOT just awkwardly combine/mash together two concepts the user already learned!\n"
+        "- Create a BALANCED portfolio of 5 DISTINCT courses:\n"
+        "  1-2 courses: Logical NEXT STEPS or filling real gaps from their existing path & knowledge graph.\n"
+        "  2 courses: High-value practical skills the user NEEDS for their role, department, or long-term goals (even if completely new to their course list).\n"
+        "  1-2 courses: Fresh, inspiring NEW domains the user would likely LOVE based on their personality, curiosity, and interests.\n"
+        "- Do NOT repeat or paraphrase any existing course.\n"
+        f"\nProfile: Dept={dept} | Role={edu} | Goal={goals} | Bg={bg}\n"
+        f"Style={style_summary} | Strengths={', '.join(strengths[:6]) or '-'} | Interests={', '.join(interests[:6]) or '-'}\n"
+        f"ALL Courses ({len(course_entries)}): {', '.join(course_entries) or 'none'}\n"
+        f"Knowledge Graph — Mastered: {', '.join(mastered) or '-'} | Developing: {', '.join(developing) or '-'} | Low: {', '.join(weak_nodes) or '-'}\n"
+        f"Quiz Gaps: {', '.join(top_quiz_gaps) or '-'}\n"
+        "\nReturn ONLY a valid JSON array of 5 objects:\n"
+        '[{"title":"clear 3-6 word Persian course title","reason":"concise 6-11 word Persian reason why it fits","level":"beginner|intermediate|expert","focus_areas":["pillar 1","pillar 2","pillar 3"]}]'
+    )
+
+    try:
+        from langchain_core.messages import HumanMessage
+        llm = agent_service.get_knowledge_llm(api_key=api_key, model=model_name)
+        resp = llm.invoke([HumanMessage(content=prompt)])
+        raw_text = resp.content if hasattr(resp, "content") else str(resp)
+        if isinstance(raw_text, list):
+            raw_text = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in raw_text)
+        cleaned = raw_text.strip()
+        if "```" in cleaned:
+            cleaned = cleaned.split("```")[1].replace("json", "", 1).strip()
+            if "```" in cleaned:
+                cleaned = cleaned.split("```")[0].strip()
+        start_i, end_i = cleaned.find("["), cleaned.rfind("]")
+        if start_i != -1 and end_i != -1:
+            cleaned = cleaned[start_i:end_i + 1]
+        parsed = json.loads(cleaned)
+        if not isinstance(parsed, list) or len(parsed) == 0:
+            raise ValueError("Invalid recommendations list")
+
+        normalized = [_normalize_rec_item(r) for r in parsed][:6]
+        stored = [
+            {
+                "title": x["title"],
+                "reason": x["reason"],
+                "level": x["level"],
+                "focus_areas": x["focus_areas"],
+            }
+            for x in normalized if x["title"]
+        ]
+
+        if not profile.cognitive_profile:
+            cp = models.CognitiveProfile(user_id=profile.id, recommended_topics_json=json.dumps(stored, ensure_ascii=False))
+            db.add(cp)
+        else:
+            profile.cognitive_profile.recommended_topics_json = json.dumps(stored, ensure_ascii=False)
+        db.commit()
+
+        return {"source": "ai_refreshed", "recommendations": normalized}
+    except Exception as e:
+        logger.log_error(f"Recommendation refresh failed: {e}")
+        raise HTTPException(status_code=500, detail="خطا در به‌روزرسانی پیشنهادات هوشمند")

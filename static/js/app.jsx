@@ -726,12 +726,14 @@ function App() {
         finally { setIsCoachLoading(false); }
     };
 
-    const openChatModal = () => {
+    const openChatModal = (prefillText = '', prefillLevel = 'default') => {
+        const cleanText = typeof prefillText === 'string' ? prefillText : '';
+        const cleanLevel = typeof prefillLevel === 'string' && prefillLevel ? prefillLevel : 'default';
         setIsChatModalOpen(true);
         setChatMessages([{ role: 'assistant', content: 'سلام! من بلو هستم، دستیار هوشمند شما برای طراحی دوره‌های آموزشی شخصی‌سازی شده. چه موضوعی را دوست دارید یاد بگیرید؟' }]);
-        setChatInput(''); 
+        setChatInput(cleanText);
         setPendingCourseData(null);
-        setChatLevel('default');
+        setChatLevel(cleanLevel);
         setChatDurationSessions(0);
         setChatLearningStyle('default');
         setChatAttachedFiles([]);
@@ -1020,6 +1022,7 @@ function App() {
                             popupHovered={popupHovered} setPopupHovered={setPopupHovered}
                             fetchStats={fetchStats}
                             showToast={showToast}
+                            onStartSuggestedCourse={(prompt, level) => openChatModal(prompt, level)}
                         />
                     )}
                     {currentView === 'ranking' && (

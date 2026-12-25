@@ -85,6 +85,8 @@ const api = {
     saveSettings:    (data) => api.post('/settings', data),
     generateInsight: ()     => api.post('/generate-insight'),
     rebuildProfile:  ()     => api.post('/profile/rebuild'),
+    fetchRecommendations:   () => api.get('/recommendations'),
+    refreshRecommendations: () => api.post('/recommendations/refresh'),
 
     // ── Session Quiz (5-question MCQ assessment) ──
     generateQuiz:     (itemId, regenerate = false, numQuestions = 5) =>

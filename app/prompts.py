@@ -240,7 +240,7 @@ Instructions:
 - personality_summary: 2-3 sentence Persian narrative of user's learner personality.
 - strength_areas: Consolidated list of 3-5 top subject domains in Persian (max 8 items).
 - interests: Consolidated list of 5-8 interest topics in Persian (max 8 items).
-- recommended_topics: Consolidated list of 4-6 recommended next topics in Persian (max 8 items).
+- recommended_topics: Consolidated list of 4-6 FULL, COMPREHENSIVE course concepts in Persian (max 6 items). Each must be substantial enough to become a complete multi-chapter course (6-14 sessions) — NOT a tiny tip. Balance the list: (1) 2 logical next-step courses advancing their existing path/gaps, (2) 2 practical skills they need for their role/department/goals, and (3) 1-2 fresh, inspiring NEW domains they would love based on their interests & personality. Do NOT just awkwardly mash together two already-learned concepts. Never repeat existing courses. Keep each title clean and crisp (3-6 words).
 
 ### 2. Concept Graph Updates (updated_knowledge_nodes)
 - Group the learning history into up to 10 broad main academic/professional domains in Persian.
@@ -278,9 +278,10 @@ Instructions:
 ### 1. Cognitive Profile Updates (only if should_update_cognitive_profile is true)
 - global_learning_velocity: Adjust speed coefficient (0.5 to 2.0) if learning speed changed.
 - learning_style_summary_update, personality_summary_update: Short Persian sentences refining summaries.
-- strength_areas, interests, recommended_topics: Consolidated lists of user's power skills, interests, and recommendations in Persian.
+- strength_areas, interests: Consolidated lists of user's power skills and interests in Persian.
+- recommended_topics: Consolidated list of 4-6 FULL, COMPREHENSIVE course concepts in Persian (max 6 items), substantial enough for a 6-14 session multi-chapter course. Balance: (1) 2 logical next-step/gap courses, (2) 2 practical role/goal needs, and (3) 1-2 fresh NEW discovery topics aligned with their interests & personality. Avoid awkward mashups of already-learned concepts and never repeat existing courses. Keep each title crisp (3-6 words).
   * Review current lists, add new items, remove obsolete ones, or refine values.
-  * Keep each list strictly capped at 5–8 items to prevent list growth. Do not append indefinitely.
+  * Keep each list strictly capped at 5–6 items to prevent list growth. Do not append indefinitely.
 
 ### 2. Concept Graph Updates (updated_knowledge_nodes)
 - For each concept affected by the learning events, output an update node:
