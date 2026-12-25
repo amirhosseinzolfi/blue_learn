@@ -3,7 +3,7 @@ const {
     Shield, Users, Trophy, BookOpen, UserPlus, Search,
     Sparkles, FileText, Edit2, Trash2, Copy, CheckCircle,
     Award, Flame, Clock, Bot, TrendingUp, ChevronRight,
-    X, Loader2, Crown, Settings, RefreshCw, Layout, Globe
+    X, Loader2, Crown, Settings, RefreshCw, Layout, Globe, Lock
 } = window.Icons;
 
 const AdminChart = window.ReactApexChart;
@@ -702,6 +702,7 @@ function AdminUserDetail({ userId, adminCourses, onBack, onUserChanged, showToas
 // ─── Main Standalone Admin Panel Shell ─────────────────────────────────────
 function AdminView({
     showToast,
+    currentUser,
     onLogout,
     onOpenChatModal,
     onOpenSourceCourseModal,
@@ -712,6 +713,7 @@ function AdminView({
     onSaveSettings,
     settingsSaving,
 }) {
+    const isAmir = (currentUser || '').trim() === 'amir';
     const [activeTab, setActiveTab] = useState('overview'); // overview | users | leaderboard | courses | settings
     const [overview, setOverview] = useState(null);
     const [users, setUsers] = useState([]);
@@ -1140,39 +1142,72 @@ function AdminView({
                                                             <span className="text-[10px] opacity-60">جستجو و افزودن از کاتالوگ عمومی</span>
                                                         </span>
                                                     </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => { setIsNewCourseMenuOpen(false); onOpenChatModal(); }}
-                                                        className="w-full text-right px-4 py-3 flex items-center gap-3 text-slate-200 hover:bg-primary/10 hover:text-primary transition-colors border-t border-purple-500/10"
-                                                    >
-                                                        <Sparkles size={16} className="text-primary shrink-0" />
-                                                        <span className="flex flex-col items-start">
-                                                            <span className="text-xs font-bold">ساخت هوشمند</span>
-                                                            <span className="text-[10px] opacity-60">با هوش مصنوعی بلو</span>
-                                                        </span>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => { setIsNewCourseMenuOpen(false); onOpenSourceCourseModal(); }}
-                                                        className="w-full text-right px-4 py-3 flex items-center gap-3 text-slate-200 hover:bg-emerald-500/10 hover:text-emerald-300 transition-colors border-t border-purple-500/10"
-                                                    >
-                                                        <FileText size={16} className="text-emerald-400 shrink-0" />
-                                                        <span className="flex flex-col items-start">
-                                                            <span className="text-xs font-bold">از فایل / جزوه</span>
-                                                            <span className="text-[10px] opacity-60">PDF، Word، متن یا جزوه</span>
-                                                        </span>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => { setIsNewCourseMenuOpen(false); onOpenCourseCreateModal(); }}
-                                                        className="w-full text-right px-4 py-3 flex items-center gap-3 text-slate-200 hover:bg-white/5 hover:text-white transition-colors border-t border-purple-500/10"
-                                                    >
-                                                        <Edit2 size={16} className="text-slate-300 shrink-0" />
-                                                        <span className="flex flex-col items-start">
-                                                            <span className="text-xs font-bold">ساخت دستی</span>
-                                                            <span className="text-[10px] opacity-60">وارد کردن سرفصل‌ها توسط خودتان</span>
-                                                        </span>
-                                                    </button>
+                                                    <div className="relative group/lock">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => { if (!isAmir) return; setIsNewCourseMenuOpen(false); onOpenChatModal(); }}
+                                                            title={!isAmir ? 'ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.' : undefined}
+                                                            className={`w-full text-right px-4 py-3 flex items-center justify-between gap-2 border-t border-purple-500/10 transition-colors ${!isAmir ? 'text-slate-500 opacity-60 cursor-not-allowed' : 'text-slate-200 hover:bg-primary/10 hover:text-primary'}`}
+                                                        >
+                                                            <span className="flex items-center gap-3">
+                                                                <Sparkles size={16} className={!isAmir ? 'text-slate-500 shrink-0' : 'text-primary shrink-0'} />
+                                                                <span className="flex flex-col items-start">
+                                                                    <span className="text-xs font-bold">ساخت هوشمند</span>
+                                                                    <span className="text-[10px] opacity-60">با هوش مصنوعی بلو</span>
+                                                                </span>
+                                                            </span>
+                                                            {!isAmir && <Lock size={12} className="text-amber-400 shrink-0" />}
+                                                        </button>
+                                                        {!isAmir && (
+                                                            <div className="pointer-events-none opacity-0 invisible group-hover/lock:opacity-100 group-hover/lock:visible transition-all duration-150 px-3 py-1.5 bg-[#151220] border-t border-amber-500/20 text-[10px] text-amber-200 font-semibold">
+                                                                فعلاً در دسترس نیست و به‌زودی فعال می‌شود.
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="relative group/lock">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => { if (!isAmir) return; setIsNewCourseMenuOpen(false); onOpenSourceCourseModal(); }}
+                                                            title={!isAmir ? 'ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.' : undefined}
+                                                            className={`w-full text-right px-4 py-3 flex items-center justify-between gap-2 border-t border-purple-500/10 transition-colors ${!isAmir ? 'text-slate-500 opacity-60 cursor-not-allowed' : 'text-slate-200 hover:bg-emerald-500/10 hover:text-emerald-300'}`}
+                                                        >
+                                                            <span className="flex items-center gap-3">
+                                                                <FileText size={16} className={!isAmir ? 'text-slate-500 shrink-0' : 'text-emerald-400 shrink-0'} />
+                                                                <span className="flex flex-col items-start">
+                                                                    <span className="text-xs font-bold">از فایل / جزوه</span>
+                                                                    <span className="text-[10px] opacity-60">PDF، Word، متن یا جزوه</span>
+                                                                </span>
+                                                            </span>
+                                                            {!isAmir && <Lock size={12} className="text-amber-400 shrink-0" />}
+                                                        </button>
+                                                        {!isAmir && (
+                                                            <div className="pointer-events-none opacity-0 invisible group-hover/lock:opacity-100 group-hover/lock:visible transition-all duration-150 px-3 py-1.5 bg-[#151220] border-t border-amber-500/20 text-[10px] text-amber-200 font-semibold">
+                                                                فعلاً در دسترس نیست و به‌زودی فعال می‌شود.
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="relative group/lock">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => { if (!isAmir) return; setIsNewCourseMenuOpen(false); onOpenCourseCreateModal(); }}
+                                                            title={!isAmir ? 'ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.' : undefined}
+                                                            className={`w-full text-right px-4 py-3 flex items-center justify-between gap-2 border-t border-purple-500/10 transition-colors ${!isAmir ? 'text-slate-500 opacity-60 cursor-not-allowed' : 'text-slate-200 hover:bg-white/5 hover:text-white'}`}
+                                                        >
+                                                            <span className="flex items-center gap-3">
+                                                                <Edit2 size={16} className={!isAmir ? 'text-slate-500 shrink-0' : 'text-slate-300 shrink-0'} />
+                                                                <span className="flex flex-col items-start">
+                                                                    <span className="text-xs font-bold">ساخت دستی</span>
+                                                                    <span className="text-[10px] opacity-60">وارد کردن سرفصل‌ها توسط خودتان</span>
+                                                                </span>
+                                                            </span>
+                                                            {!isAmir && <Lock size={12} className="text-amber-400 shrink-0" />}
+                                                        </button>
+                                                        {!isAmir && (
+                                                            <div className="pointer-events-none opacity-0 invisible group-hover/lock:opacity-100 group-hover/lock:visible transition-all duration-150 px-3 py-1.5 bg-[#151220] border-t border-amber-500/20 text-[10px] text-amber-200 font-semibold">
+                                                                فعلاً در دسترس نیست و به‌زودی فعال می‌شود.
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             )}
                                         </div>
@@ -1237,23 +1272,35 @@ function AdminView({
                                     </form>
 
                                     {settings && setSettings && onSaveSettings && (
-                                        <form onSubmit={onSaveSettings} className="rounded-3xl bg-dark-lighter border border-white/[0.06] p-6 space-y-4">
-                                            <h3 className="text-sm font-bold text-white">کلید هوش مصنوعی (اختیاری)</h3>
-                                            <p className="text-[11px] text-slate-400 leading-relaxed">برای تولید دوره‌های اختصاصی با هوش مصنوعی؛ در صورت خالی بودن از کلید پیش‌فرض سرور استفاده می‌شود.</p>
-                                            <div>
-                                                <label className="block text-xs text-slate-400 mb-1.5">API Key</label>
-                                                <input
-                                                    type="password" dir="ltr"
-                                                    value={settings.google_api_key || ''}
-                                                    onChange={e => setSettings(s => ({ ...s, google_api_key: e.target.value }))}
-                                                    placeholder="sk-..."
-                                                    className="w-full bg-dark/60 border border-white/[0.08] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-primary/50"
-                                                />
+                                        !isAmir ? (
+                                            <div className="relative group/lock rounded-3xl bg-dark-lighter/60 border border-white/[0.06] p-6 opacity-65 cursor-not-allowed flex items-center justify-between gap-3">
+                                                <div>
+                                                    <h3 className="text-sm font-bold text-slate-300 flex items-center gap-2">
+                                                        <Lock size={14} className="text-amber-400" />
+                                                        <span>تنظیمات هوش مصنوعی و مدل‌ها</span>
+                                                    </h3>
+                                                    <p className="text-[11px] text-slate-400 mt-1">این بخش فعلاً در دسترس نیست و به‌زودی فعال می‌شود.</p>
+                                                </div>
                                             </div>
-                                            <button type="submit" disabled={settingsSaving} className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold disabled:opacity-50">
-                                                {settingsSaving ? 'در حال ذخیره...' : 'ذخیره تنظیمات هوش مصنوعی'}
-                                            </button>
-                                        </form>
+                                        ) : (
+                                            <form onSubmit={onSaveSettings} className="rounded-3xl bg-dark-lighter border border-white/[0.06] p-6 space-y-4">
+                                                <h3 className="text-sm font-bold text-white">کلید هوش مصنوعی (اختیاری)</h3>
+                                                <p className="text-[11px] text-slate-400 leading-relaxed">برای تولید دوره‌های اختصاصی با هوش مصنوعی؛ در صورت خالی بودن از کلید پیش‌فرض سرور استفاده می‌شود.</p>
+                                                <div>
+                                                    <label className="block text-xs text-slate-400 mb-1.5">API Key</label>
+                                                    <input
+                                                        type="password" dir="ltr"
+                                                        value={settings.google_api_key || ''}
+                                                        onChange={e => setSettings(s => ({ ...s, google_api_key: e.target.value }))}
+                                                        placeholder="sk-..."
+                                                        className="w-full bg-dark/60 border border-white/[0.08] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-primary/50"
+                                                    />
+                                                </div>
+                                                <button type="submit" disabled={settingsSaving} className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold disabled:opacity-50">
+                                                    {settingsSaving ? 'در حال ذخیره...' : 'ذخیره تنظیمات هوش مصنوعی'}
+                                                </button>
+                                            </form>
+                                        )
                                     )}
                                 </div>
                             )}

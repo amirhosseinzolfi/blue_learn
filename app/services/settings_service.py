@@ -1,3 +1,4 @@
+import json
 import os
 from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
@@ -107,3 +108,118 @@ def resolve_user_ai_config(db: Session, user_id: int) -> Dict[str, Any]:
         "user_info": user_info,
         "api_key_source": "user" if user_main_key else ("env" if env_key else "none"),
     }
+
+
+def _safe_json_list(raw: Optional[str]) -> list:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+def build_learner_personalization_context(
+    db: Session,
+    user_id: int,
+    course_id: Optional[int] = None,
+    item_id: Optional[int] = None,
+) -> str:
+    """
+    Aggregates static bio/department settings, dynamic CognitiveProfile traits,
+    KnowledgeNode mastery levels, and recent QuizAttempt weak/strong concepts
+    so AI assessments and lessons adapt to the individual learner.
+    """
+    parts = []
+    us = db.query(models.UserSettings).filter(models.UserSettings.user_id == user_id).first()
+    user_profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == user_id).first()
+
+    name = (us.name if us and us.name else (user_profile.name if user_profile else "")) or "N/A"
+    age = (us.age if us and us.age else (user_profile.age if user_profile else "")) or "N/A"
+    department = (us.department if us and us.department else (user_profile.department if user_profile else "")) or "N/A"
+    education = (us.education if us and us.education else (user_profile.education_level if user_profile else "")) or "N/A"
+    experience = (us.background_experience if us and us.background_experience else (user_profile.background_experience if user_profile else "")) or "N/A"
+    additional_info = (us.additional_info if us and us.additional_info else (user_profile.additional_info if user_profile else "")) or "N/A"
+    primary_goals = (user_profile.primary_goals if user_profile and user_profile.primary_goals else "") or "N/A"
+
+    parts.append(
+        f"- Name: {name}\n"
+        f"- Age: {age}\n"
+        f"- Department / Team: {department}\n"
+        f"- Education / Job Role: {education}\n"
+        f"- Background & Experience: {experience}\n"
+        f"- Primary Goals: {primary_goals}\n"
+        f"- Additional Preferences / Notes: {additional_info}"
+    )
+
+    if user_profile:
+        cp = user_profile.cognitive_profile
+        if cp:
+            cog_data = {}
+            try:
+                cog_data = json.loads(cp.cognitive_data_json) if cp.cognitive_data_json else {}
+            except Exception:
+                cog_data = {}
+            ls = cog_data.get("learning_style") if isinstance(cog_data, dict) else None
+            ls_str = ""
+            if isinstance(ls, dict) and ls:
+                ls_str = (
+                    f"hands_on={ls.get('hands_on', 0)}, visual={ls.get('visual', 0)}, "
+                    f"theoretical={ls.get('theoretical', 0)}, self_directed={ls.get('self_directed', 0)}"
+                )
+            strengths = _safe_json_list(cp.strength_areas_json)
+            interests = _safe_json_list(cp.interests_json)
+            parts.append(
+                f"- Global Learning Velocity: {cp.global_learning_velocity or 1.0}\n"
+                f"- Learning Style Ratios: {ls_str or 'N/A'}\n"
+                f"- Learning Style Summary: {cp.learning_style_summary or 'N/A'}\n"
+                f"- Learner Personality Summary: {cp.personality_summary or 'N/A'}\n"
+                f"- Strength Areas: {', '.join(strengths) if strengths else 'N/A'}\n"
+                f"- Interests: {', '.join(interests) if interests else 'N/A'}"
+            )
+
+        nodes = (
+            db.query(models.KnowledgeNode)
+            .filter(models.KnowledgeNode.user_id == user_profile.id)
+            .order_by(models.KnowledgeNode.mastery_score.desc())
+            .all()
+        )
+        if nodes:
+            top_nodes = [f"{n.concept} ({int((n.mastery_score or 0) * 100)}%)" for n in nodes[:8]]
+            weak_nodes = [
+                f"{n.concept} ({int((n.mastery_score or 0) * 100)}%)"
+                for n in reversed(nodes)
+                if (n.mastery_score or 0) < 0.6
+            ][:6]
+            parts.append(f"- Strongest Known Concepts: {', '.join(top_nodes)}")
+            if weak_nodes:
+                parts.append(f"- Concepts Needing Reinforcement: {', '.join(weak_nodes)}")
+
+    # Include recent quiz performance for this session/course to calibrate difficulty & weak areas
+    attempt_query = db.query(models.QuizAttempt).filter(models.QuizAttempt.user_id == user_id)
+    if course_id is not None:
+        attempt_query = attempt_query.filter(models.QuizAttempt.course_id == course_id)
+    recent_attempts = attempt_query.order_by(models.QuizAttempt.id.desc()).limit(5).all()
+    if recent_attempts:
+        avg_score = round(sum(a.score_percent for a in recent_attempts) / len(recent_attempts), 1)
+        recent_weak = []
+        recent_strong = []
+        for a in recent_attempts:
+            for c in _safe_json_list(a.weak_concepts_json):
+                if c not in recent_weak:
+                    recent_weak.append(c)
+            for c in _safe_json_list(a.strong_concepts_json):
+                if c not in recent_strong:
+                    recent_strong.append(c)
+        item_attempts = [a for a in recent_attempts if item_id is not None and a.item_id == item_id]
+        quiz_line = f"- Recent Course Quiz Average: {avg_score}% (over {len(recent_attempts)} attempts)"
+        if item_attempts:
+            quiz_line += f" | Latest Score on This Session: {item_attempts[0].score_percent}%"
+        if recent_weak:
+            quiz_line += f"\n- Recently Missed Concepts in Quizzes: {', '.join(recent_weak[:8])}"
+        if recent_strong:
+            quiz_line += f"\n- Recently Mastered Concepts in Quizzes: {', '.join(recent_strong[:8])}"
+        parts.append(quiz_line)
+
+    return "\n".join(parts)

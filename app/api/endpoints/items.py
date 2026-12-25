@@ -12,7 +12,7 @@ from app.services.profile_service import run_profiling_background_task
 from app.services.settings_service import resolve_user_ai_config
 from app.services.source_ingestion_service import build_source_context_for_item
 from app.services.quiz_gate_service import ensure_item_unlocked, get_course_quiz_gate_map
-from app.api.endpoints.auth import get_current_user
+from app.api.endpoints.auth import get_current_user, require_amir_user
 
 router = APIRouter()
 
@@ -244,7 +244,7 @@ def get_daily_micro_courses(
     count: int = 1,
     exclude_ids: Optional[str] = None,
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(require_amir_user)
 ):
     """
     Selects a set of suggested uncompleted sessions.

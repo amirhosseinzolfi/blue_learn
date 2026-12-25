@@ -9,7 +9,7 @@ from app.logger import logger
 from app.schemas import QuizSubmitRequest
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
-from app.services.settings_service import resolve_user_ai_config
+from app.services.settings_service import resolve_user_ai_config, build_learner_personalization_context
 from app.services.quiz_gate_service import ensure_item_unlocked, QUIZ_PASS_SCORE
 from app.api.endpoints.auth import get_current_user
 
@@ -140,6 +140,12 @@ def generate_item_quiz(
             key_concepts = []
 
         ai_cfg = resolve_user_ai_config(db, current_user.id)
+        user_context = build_learner_personalization_context(
+            db,
+            current_user.id,
+            course_id=item.course_id,
+            item_id=item.id,
+        )
         try:
             questions = agent_service.generate_session_quiz(
                 course_title=item.course.title,
@@ -149,6 +155,7 @@ def generate_item_quiz(
                 key_concepts=key_concepts,
                 num_questions=num_questions,
                 previous_questions=previous_questions,
+                user_context=user_context,
                 api_key=ai_cfg["api_key"],
                 content_model=ai_cfg["content_model"],
             )

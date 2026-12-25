@@ -96,11 +96,6 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
                             <span className="text-sm text-slate-400 font-medium">سرفصل‌های این دوره آموزشی</span>
                             <div className="w-1 h-1 rounded-full bg-slate-600" />
                             <span className={`text-xs font-bold ${sColor.classes.text}`}>{totalItems} درس تخصصی</span>
-                            {course.source_mode && course.source_mode !== 'ai' && (
-                                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                                    {course.source_mode === 'strict_source' ? 'مبتنی بر منبع شخصی (وفادار)' : 'مبتنی بر منبع شخصی + تکمیل'}
-                                </span>
-                            )}
                         </div>
                     </div>
                 </div>
@@ -189,8 +184,8 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
                                     
                                     <div className="flex items-center gap-2">
                                         {isLocked && (
-                                            <div className="bg-slate-800/80 text-slate-400 px-2.5 py-1 rounded-full text-[9px] font-bold border border-white/10 flex items-center gap-1">
-                                                <Lock size={10} /> قفل‌شده
+                                            <div className="bg-slate-800/80 text-slate-400 p-2 rounded-full border border-white/10 flex items-center justify-center" title="قفل‌شده">
+                                                <Lock size={13} />
                                             </div>
                                         )}
                                         {!isLocked && item.best_quiz_score !== null && item.best_quiz_score !== undefined && (
@@ -247,12 +242,7 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
                                     </div>
                                     
                                     <div className="flex items-center gap-3">
-                                        {isLocked ? (
-                                            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white/[0.04] border border-white/[0.06] text-slate-400">
-                                                <Lock size={11} />
-                                                <span className="text-[10px] font-bold">قبولی آزمون قبل (۷۰٪+)</span>
-                                            </div>
-                                        ) : !isCompleted ? (
+                                        {!isLocked && (!isCompleted ? (
                                             <div className={`flex items-center gap-1.5 px-4 py-1.5 rounded-2xl transition-all duration-300
                                                 ${isNext 
                                                     ? `bg-gradient-to-r ${sColor.classes.from} ${sColor.classes.to} text-white shadow-lg` 
@@ -267,7 +257,7 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
                                                 <Flame size={12} className="text-green-500" />
                                                 <span className="text-[9px] font-bold text-green-500 uppercase">کامل شد</span>
                                             </div>
-                                        )}
+                                        ))}
                                     </div>
                                 </div>
                             </div>

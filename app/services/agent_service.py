@@ -1357,6 +1357,7 @@ def generate_session_quiz(
     key_concepts: Optional[List[str]] = None,
     num_questions: int = 5,
     previous_questions: Optional[List[str]] = None,
+    user_context: Optional[str] = None,
     api_key: Optional[str] = None,
     content_model: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
@@ -1387,15 +1388,23 @@ def generate_session_quiz(
                 f"{prev_list}"
             )
 
+    learner_block = ""
+    if user_context and user_context.strip():
+        learner_block = (
+            "\n\n--- Learner Profile & Personalization Context ---\n"
+            f"{user_context.strip()}"
+        )
+
     system_prompt = prompts.SESSION_QUIZ_SYSTEM_PROMPT.format(num_questions=num_questions)
     user_prompt = (
         f"Course Title: {course_title}\n"
         f"Session Title: {session_title}\n"
         f"Learning Objectives: {objectives_str}\n"
-        f"Key Concepts: {concepts_str}\n\n"
+        f"Key Concepts: {concepts_str}"
+        f"{learner_block}\n\n"
         f"--- Lesson Content ---\n{content_snippet}"
         f"{prev_block}\n\n"
-        f"Generate exactly {num_questions} distinct multiple-choice questions now."
+        f"Generate exactly {num_questions} distinct personalized multiple-choice questions now."
     )
 
     llm = get_content_llm(api_key, content_model)

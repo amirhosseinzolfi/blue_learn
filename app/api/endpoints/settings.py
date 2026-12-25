@@ -1,11 +1,11 @@
 import os
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import models, database
 from app.config import get_env_api_key
 from app.schemas import SettingsSchema
-from app.api.endpoints.auth import get_current_user
+from app.api.endpoints.auth import get_current_user, is_amir_user
 from app.services.settings_service import (
     AVAILABLE_MODELS,
     get_default_settings,
@@ -15,7 +15,7 @@ from app.services.settings_service import (
 router = APIRouter()
 
 
-def _serialize_settings(us: models.UserSettings) -> dict:
+def _serialize_settings(us: models.UserSettings, is_amir: bool = False) -> dict:
     defaults = get_default_settings()
     user_api_key = (us.gemini_api_key or "").strip()
     user_image_key = (us.image_api_key or "").strip()
@@ -24,8 +24,8 @@ def _serialize_settings(us: models.UserSettings) -> dict:
     active_source = "user" if user_api_key else ("env" if env_key else "none")
 
     return {
-        "google_api_key":        user_api_key,
-        "image_api_key":         user_image_key,
+        "google_api_key":        user_api_key if is_amir else "",
+        "image_api_key":         user_image_key if is_amir else "",
         "content_model":         (us.content_model or "").strip() or defaults["content_model"],
         "coach_model":           (us.coach_model or "").strip() or defaults["coach_model"],
         "knowledge_model":       (us.knowledge_model or "").strip() or defaults["knowledge_model"],
@@ -38,9 +38,10 @@ def _serialize_settings(us: models.UserSettings) -> dict:
         "background_experience": us.background_experience or "",
         "additional_info":       us.additional_info or "",
         # Metadata for UI status badges & model dropdowns
-        "has_user_api_key":      bool(user_api_key),
+        "has_user_api_key":      bool(user_api_key) if is_amir else False,
         "has_env_api_key":       bool(env_key),
         "active_api_key_source": active_source,
+        "can_edit_ai_settings":  is_amir,
         "defaults":              defaults,
         "available_models":      AVAILABLE_MODELS,
     }
@@ -71,7 +72,7 @@ def get_settings(
 ):
     """Returns all per-user settings from DB along with defaults and API key source metadata."""
     us = get_or_create_user_settings(db, current_user)
-    return _serialize_settings(us)
+    return _serialize_settings(us, is_amir=is_amir_user(current_user))
 
 
 @router.post("/settings")
@@ -81,6 +82,24 @@ def update_settings(
     current_user: models.User = Depends(get_current_user)
 ):
     """Saves all settings per-user in DB. Nothing is written to .env."""
+    is_amir = is_amir_user(current_user)
+    if not is_amir and any(
+        v is not None
+        for v in (
+            settings_data.google_api_key,
+            settings_data.image_api_key,
+            settings_data.content_model,
+            settings_data.coach_model,
+            settings_data.knowledge_model,
+            settings_data.image_model,
+            settings_data.auto_generate_covers,
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="تغییر تنظیمات مدل‌ها و هوش مصنوعی در حال حاضر غیرفعال است و به‌زودی در دسترس قرار می‌گیرد.",
+        )
+
     us = get_or_create_user_settings(db, current_user)
     defaults = get_default_settings()
 
@@ -92,22 +111,23 @@ def update_settings(
         db.refresh(user_profile)
         db.add(models.CognitiveProfile(user_id=user_profile.id))
 
-    if settings_data.google_api_key is not None:
-        cleaned_key = settings_data.google_api_key.strip()
-        us.gemini_api_key = cleaned_key or None
-    if settings_data.image_api_key is not None:
-        cleaned_img_key = settings_data.image_api_key.strip()
-        us.image_api_key = cleaned_img_key or None
-    if settings_data.content_model is not None:
-        us.content_model = settings_data.content_model.strip() or defaults["content_model"]
-    if settings_data.coach_model is not None:
-        us.coach_model = settings_data.coach_model.strip() or defaults["coach_model"]
-    if settings_data.knowledge_model is not None:
-        us.knowledge_model = settings_data.knowledge_model.strip() or defaults["knowledge_model"]
-    if settings_data.image_model is not None:
-        us.image_model = settings_data.image_model.strip() or defaults["image_model"]
-    if settings_data.auto_generate_covers is not None:
-        us.auto_generate_covers = settings_data.auto_generate_covers
+    if is_amir:
+        if settings_data.google_api_key is not None:
+            cleaned_key = settings_data.google_api_key.strip()
+            us.gemini_api_key = cleaned_key or None
+        if settings_data.image_api_key is not None:
+            cleaned_img_key = settings_data.image_api_key.strip()
+            us.image_api_key = cleaned_img_key or None
+        if settings_data.content_model is not None:
+            us.content_model = settings_data.content_model.strip() or defaults["content_model"]
+        if settings_data.coach_model is not None:
+            us.coach_model = settings_data.coach_model.strip() or defaults["coach_model"]
+        if settings_data.knowledge_model is not None:
+            us.knowledge_model = settings_data.knowledge_model.strip() or defaults["knowledge_model"]
+        if settings_data.image_model is not None:
+            us.image_model = settings_data.image_model.strip() or defaults["image_model"]
+        if settings_data.auto_generate_covers is not None:
+            us.auto_generate_covers = settings_data.auto_generate_covers
     if settings_data.name is not None:
         us.name = settings_data.name
         user_profile.name = settings_data.name
@@ -129,4 +149,4 @@ def update_settings(
 
     db.commit()
     db.refresh(us)
-    return {"status": "success", "settings": _serialize_settings(us)}
+    return {"status": "success", "settings": _serialize_settings(us, is_amir=is_amir)}

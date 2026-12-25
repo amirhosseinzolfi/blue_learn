@@ -457,5 +457,6 @@ def _serialize_course_out(course: models.Course, db: Session) -> dict:
         "published_at": course.published_at.isoformat() if course.published_at else None,
         "source_course_id": course.source_course_id,
         "source_mode": course.source_mode or "ai",
+        "assigned_by_admin_id": course.assigned_by_admin_id,
         "items": items_with_parsed_json
     }

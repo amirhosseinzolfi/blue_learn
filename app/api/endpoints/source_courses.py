@@ -21,12 +21,12 @@ from app.services.source_ingestion_service import (
 )
 from app.services.quiz_gate_service import get_course_quiz_gate_map
 from app.api.endpoints.media import serialize_item_media
-from app.api.endpoints.auth import get_current_user
+from app.api.endpoints.auth import get_current_user, require_amir_user
 
 router = APIRouter()
 
 
-async def _collect_sources(
+def _collect_sources(
     files: Optional[List[UploadFile]],
     raw_text: Optional[str],
 ) -> List[dict]:
@@ -41,7 +41,7 @@ async def _collect_sources(
         )
 
     for upload in valid_files:
-        raw_bytes = await upload.read()
+        raw_bytes = upload.file.read()
         try:
             source_type, text = extract_text_from_file(upload.filename, raw_bytes)
         except ValueError as ve:
@@ -139,21 +139,22 @@ def _serialize_course_out(course: models.Course, db: Session) -> dict:
         "published_at": course.published_at.isoformat() if course.published_at else None,
         "source_course_id": course.source_course_id,
         "source_mode": course.source_mode or "ai",
+        "assigned_by_admin_id": course.assigned_by_admin_id,
         "items": items_out,
     }
 
 
 @router.post("/courses/from-source/extract")
-async def extract_source_preview(
+def extract_source_preview(
     files: List[UploadFile] = File(default=[]),
     raw_text: str = Form(default=""),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_amir_user),
 ):
     """
     Lightweight preview endpoint (no LLM call): extracts text from uploaded files and/or raw text
     so the user can verify Persian PDF/Word extraction quality before generating the outline.
     """
-    sources = await _collect_sources(files, raw_text)
+    sources = _collect_sources(files, raw_text)
     chunks = chunk_sources(sources)
     total_chars = sum(s["char_count"] for s in sources)
     return {
@@ -172,7 +173,7 @@ async def extract_source_preview(
 
 
 @router.post("/courses/from-source/analyze")
-async def analyze_source_course(
+def analyze_source_course(
     files: List[UploadFile] = File(default=[]),
     raw_text: str = Form(default=""),
     source_mode: str = Form(default="strict_source"),
@@ -181,7 +182,7 @@ async def analyze_source_course(
     learning_style: str = Form(default="default"),
     custom_instructions: str = Form(default=""),
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_amir_user),
 ):
     """
     Extracts and chunks user-provided sources, then invokes the AI curriculum designer
@@ -192,7 +193,7 @@ async def analyze_source_course(
     if source_mode not in ("strict_source", "enriched_source"):
         source_mode = "strict_source"
 
-    sources = await _collect_sources(files, raw_text)
+    sources = _collect_sources(files, raw_text)
     chunks = chunk_sources(sources)
     if not chunks:
         raise HTTPException(status_code=400, detail="هیچ بخش متنی قابل پردازشی از منابع استخراج نشد.")
@@ -235,7 +236,7 @@ async def analyze_source_course(
 def confirm_source_course(
     payload: SourceCourseConfirmRequest,
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_amir_user),
 ):
     """
     Persists a reviewed source-grounded course, its source documents, numbered chunks,

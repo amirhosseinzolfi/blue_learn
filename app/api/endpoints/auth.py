@@ -108,6 +108,19 @@ def get_current_admin(current_user: models.User = Depends(get_current_user)) -> 
     return current_user
 
 
+def is_amir_user(user: models.User) -> bool:
+    return bool(user and (user.username or "").strip() == "amir")
+
+
+def require_amir_user(current_user: models.User = Depends(get_current_user)) -> models.User:
+    if not is_amir_user(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="این بخش در حال حاضر غیرفعال است و به‌زودی در دسترس قرار می‌گیرد."
+        )
+    return current_user
+
+
 def _serialize_auth_user(user: models.User, db: Session) -> dict:
     org_name = user.organization_name
     if not org_name and user.admin_id:

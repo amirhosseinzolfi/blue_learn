@@ -18,7 +18,7 @@ from app.api.endpoints.media import (
     sync_item_media_to_enrolled_clones,
     cleanup_unreferenced_media_file,
 )
-from app.api.endpoints.auth import get_current_user
+from app.api.endpoints.auth import get_current_user, require_amir_user
 
 router = APIRouter()
 
@@ -27,7 +27,7 @@ def create_course(
     course: CourseCreate,
     background_tasks: BackgroundTasks,
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(require_amir_user)
 ):
     """Creates a new AI-outlined course, saves syllabus chapters, and triggers the profiling optimizer."""
     logger.log_process_start("Database Operation", f"Creating new course: {course.short_title}")
@@ -194,6 +194,7 @@ def create_course(
         "published_at": db_course.published_at.isoformat() if db_course.published_at else None,
         "source_course_id": db_course.source_course_id,
         "source_mode": db_course.source_mode or "ai",
+        "assigned_by_admin_id": db_course.assigned_by_admin_id,
         "items": items_with_parsed_json
     }
 
@@ -325,6 +326,7 @@ def get_course(
         "published_at": course.published_at.isoformat() if course.published_at else None,
         "source_course_id": course.source_course_id,
         "source_mode": course.source_mode or "ai",
+        "assigned_by_admin_id": course.assigned_by_admin_id,
         "items": items_with_parsed_json
     }
 
@@ -392,8 +394,9 @@ def update_course_outline(
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
 
+    is_original_author = (course.source_course_id is None and course.assigned_by_admin_id is None)
     existing_items = {item.id: item for item in course.items}
-    old_media_urls = [m.url for m in (course.media or [])]
+    old_media_urls = [m.url for m in (course.media or [])] if is_original_author else []
     kept_ids = set()
     touched_items = []
     order = 0
@@ -430,22 +433,31 @@ def update_course_outline(
                 db.flush()
 
             if session.media is not None:
-                db.query(models.SessionMedia).filter(models.SessionMedia.item_id == target_item.id).delete()
-                for m_idx, m in enumerate(session.media):
-                    if not m.url:
-                        continue
-                    db.add(models.SessionMedia(
-                        course_id=course.id,
-                        item_id=target_item.id,
-                        media_type=m.media_type if m.media_type in ("image", "video", "embed") else "image",
-                        title=(m.title or "").strip() or None,
-                        caption=(m.caption or "").strip() or None,
-                        url=m.url.strip(),
-                        original_url=m.original_url,
-                        position=m.position if m.position in ("top", "bottom") else "top",
-                        order=m_idx,
-                    ))
-                touched_items.append(target_item)
+                if not is_original_author:
+                    existing_urls = [m.url for m in (target_item.media or [])]
+                    incoming_urls = [m.url.strip() for m in session.media if m.url and m.url.strip()]
+                    if incoming_urls != existing_urls:
+                        raise HTTPException(
+                            status_code=403,
+                            detail="مدیریت ویدیو و تصویر فقط برای سازنده اصلی دوره مجاز است.",
+                        )
+                else:
+                    db.query(models.SessionMedia).filter(models.SessionMedia.item_id == target_item.id).delete()
+                    for m_idx, m in enumerate(session.media):
+                        if not m.url:
+                            continue
+                        db.add(models.SessionMedia(
+                            course_id=course.id,
+                            item_id=target_item.id,
+                            media_type=m.media_type if m.media_type in ("image", "video", "embed") else "image",
+                            title=(m.title or "").strip() or None,
+                            caption=(m.caption or "").strip() or None,
+                            url=m.url.strip(),
+                            original_url=m.original_url,
+                            position=m.position if m.position in ("top", "bottom") else "top",
+                            order=m_idx,
+                        ))
+                    touched_items.append(target_item)
             order += 1
 
     for item_id, item in existing_items.items():
@@ -510,11 +522,12 @@ def update_course_outline(
         "published_at": course.published_at.isoformat() if course.published_at else None,
         "source_course_id": course.source_course_id,
         "source_mode": course.source_mode or "ai",
+        "assigned_by_admin_id": course.assigned_by_admin_id,
         "items": items_with_parsed_json
     }
 
 @router.post("/courses/{course_id}/cover")
-async def upload_course_cover(
+def upload_course_cover(
     course_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(database.get_db),
@@ -527,15 +540,26 @@ async def upload_course_cover(
     ).first()
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
-        
+    if course.source_course_id is not None or course.assigned_by_admin_id is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="افزودن یا تغییر تصویر کاور فقط برای سازنده اصلی دوره مجاز است.",
+        )
+
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in {".jpg", ".jpeg", ".png", ".webp", ".gif"}:
+        raise HTTPException(
+            status_code=400,
+            detail="فرمت تصویر کاور مجاز نیست (فرمت‌های مجاز: JPG, PNG, WEBP, GIF).",
+        )
+
     os.makedirs("static/images/covers", exist_ok=True)
-    file_extension = file.filename.split(".")[-1]
-    file_path = f"static/images/covers/{course_id}.{file_extension}"
-    
+    file_path = f"static/images/covers/{course_id}{ext}"
+
     with open(file_path, "wb") as buffer:
-        buffer.write(await file.read())
-        
-    image_url = f"/assets/images/covers/{course_id}.{file_extension}"
+        buffer.write(file.file.read())
+
+    image_url = f"/assets/images/covers/{course_id}{ext}"
     course.cover_image = image_url
     db.commit()
     db.refresh(course)

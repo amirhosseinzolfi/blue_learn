@@ -166,24 +166,36 @@ function App() {
         localStorage.setItem('auto_generate_session_covers', autoGen ? 'true' : 'false');
     };
 
+    const isAmir = (currentUser || '').trim() === 'amir';
+
     const loadInitialData = () => {
         api.fetchSettings().then(applySettingsPayload).catch(console.error);
+        const amirCheck = ((localStorage.getItem('username') || currentUser || '').trim() === 'amir');
         api.fetchMe().then(me => {
+            if (me?.username) {
+                setCurrentUser(me.username);
+                localStorage.setItem('username', me.username);
+            }
+            const meIsAmir = ((me?.username || localStorage.getItem('username') || '').trim() === 'amir');
             if (me?.role) {
                 setUserRole(me.role);
                 localStorage.setItem('userRole', me.role);
                 if (me.role !== 'admin') {
                     fetchCourses(); fetchStats(); fetchInsights();
-                    const todayKey = new Date().toISOString().split('T')[0];
-                    const stored = localStorage.getItem(`daily_courses_${todayKey}`);
-                    stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
+                    if (meIsAmir) {
+                        const todayKey = new Date().toISOString().split('T')[0];
+                        const stored = localStorage.getItem(`daily_courses_${todayKey}`);
+                        stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
+                    }
                 }
             }
         }).catch(() => {
             fetchCourses(); fetchStats(); fetchInsights();
-            const todayKey = new Date().toISOString().split('T')[0];
-            const stored = localStorage.getItem(`daily_courses_${todayKey}`);
-            stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
+            if (amirCheck) {
+                const todayKey = new Date().toISOString().split('T')[0];
+                const stored = localStorage.getItem(`daily_courses_${todayKey}`);
+                stored ? setDailyMicroCourses(JSON.parse(stored)) : fetchDailyMicro(false, microSettings);
+            }
         });
     };
 
@@ -229,6 +241,10 @@ function App() {
     };
 
     const handleSidebarNavigate = async (view) => {
+        if (view === 'micro' && !isAmir) {
+            showToast('بخش میکرو دوره‌ها فعلاً در دسترس نیست و به‌زودی فعال می‌شود.', 'error');
+            return;
+        }
         await syncNow();
         setCurrentView(view);
         setSelectedCourse(null);
@@ -484,7 +500,7 @@ function App() {
             cover_image: null,
             preview_image: full.cover_image,
             is_published: Boolean(full.is_published),
-            is_cloned: Boolean(full.source_course_id)
+            is_cloned: Boolean(full.source_course_id || full.assigned_by_admin_id)
         });
         setCourseOutlineForm(buildOutlineChaptersFromCourse(full));
         setIsCourseSettingsModalOpen(true);
@@ -506,19 +522,39 @@ function App() {
                 color: courseSettingsForm.color,
                 is_published: courseSettingsForm.is_cloned ? undefined : Boolean(courseSettingsForm.is_published)
             });
-            await api.updateCourseOutline(editingCourse.id, { chapters: courseOutlineForm });
-            if (courseSettingsForm.cover_image) await api.uploadCover(editingCourse.id, courseSettingsForm.cover_image);
+            const outlinePayload = courseSettingsForm.is_cloned
+                ? courseOutlineForm.map(ch => ({
+                    ...ch,
+                    sessions: (ch.sessions || []).map(({ media, ...rest }) => rest)
+                }))
+                : courseOutlineForm;
+            await api.updateCourseOutline(editingCourse.id, { chapters: outlinePayload });
+            if (!courseSettingsForm.is_cloned && courseSettingsForm.cover_image) {
+                await api.uploadCover(editingCourse.id, courseSettingsForm.cover_image);
+            }
             fetchCourses();
             if (selectedCourse?.id === editingCourse.id) { const c = await api.fetchCourse(editingCourse.id); setSelectedCourse(c); }
             setIsCourseSettingsModalOpen(false); setEditingCourse(null);
             showToast('تغییرات دوره با موفقیت ذخیره شد.');
-        } catch (e) { console.error(e); showToast('خطا در ذخیره تغییرات دوره.', 'error'); } finally { setLoading(false); }
+        } catch (e) { console.error(e); showToast(e?.response?.data?.detail || 'خطا در ذخیره تغییرات دوره.', 'error'); } finally { setLoading(false); }
     };
 
     const openCourseCreateModal = () => {
+        if (!isAmir) {
+            showToast('ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.', 'error');
+            return;
+        }
         setCourseCreateForm(emptyCourseCreateForm());
         setCourseCreateOutlineForm(emptyCourseOutline());
         setIsCourseCreateModalOpen(true);
+    };
+
+    const openSourceCourseModal = () => {
+        if (!isAmir) {
+            showToast('ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.', 'error');
+            return;
+        }
+        setIsSourceCourseModalOpen(true);
     };
 
     const startBatchGenerate = async (courseId) => {
@@ -727,6 +763,10 @@ function App() {
     };
 
     const openChatModal = () => {
+        if (!isAmir) {
+            showToast('ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.', 'error');
+            return;
+        }
         setIsChatModalOpen(true);
         setChatMessages([{ role: 'assistant', content: 'سلام! من بلو هستم، دستیار هوشمند شما برای طراحی دوره‌های آموزشی شخصی‌سازی شده. چه موضوعی را دوست دارید یاد بگیرید؟' }]);
         setChatInput(''); 
@@ -809,7 +849,17 @@ function App() {
         e.preventDefault();
         setSettingsSaving(true);
         try {
-            const res = await api.saveSettings(settings);
+            const payload = isAmir
+                ? settings
+                : {
+                    name: settings.name,
+                    age: settings.age,
+                    education: settings.education,
+                    department: settings.department,
+                    background_experience: settings.background_experience,
+                    additional_info: settings.additional_info,
+                };
+            const res = await api.saveSettings(payload);
             if (res && res.settings) {
                 applySettingsPayload(res.settings);
             }
@@ -818,7 +868,7 @@ function App() {
             setTimeout(() => setSettingsSaved(false), 3000);
         } catch (err) {
             console.error(err);
-            showToast('خطا در ذخیره تنظیمات. لطفاً دوباره تلاش کنید.', 'error');
+            showToast(err?.response?.data?.detail || 'خطا در ذخیره تنظیمات. لطفاً دوباره تلاش کنید.', 'error');
         } finally {
             setSettingsSaving(false);
         }
@@ -845,9 +895,10 @@ function App() {
 
                 <AdminView
                     showToast={showToast}
+                    currentUser={currentUser}
                     onLogout={handleLogout}
                     onOpenChatModal={openChatModal}
-                    onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)}
+                    onOpenSourceCourseModal={openSourceCourseModal}
                     onOpenCourseCreateModal={openCourseCreateModal}
                     coursesVersion={coursesVersion}
                     settings={settings}
@@ -907,15 +958,16 @@ function App() {
                 <div className="absolute bottom-[-10%] left-[-10%] w-[30rem] h-[30rem] bg-indigo-500/10 blur-[120px] rounded-full" />
             </div>
 
-            <Sidebar currentView={currentView} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
+            <Sidebar currentView={currentView} currentUser={currentUser} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenSourceCourseModal={openSourceCourseModal} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
 
             <main ref={mainScrollRef} className="flex-1 h-screen overflow-y-auto p-4 md:p-8 relative">
                 <div className="max-w-6xl mx-auto pb-12">
                     {currentView === 'courses' && (
                         <CoursesView
                             courses={courses} selectedCourse={selectedCourse} viewingItem={viewingItem} setViewingItem={changeViewingItem}
+                            currentUser={currentUser}
                             onOpenChatModal={openChatModal}
-                            onOpenSourceCourseModal={() => setIsSourceCourseModalOpen(true)}
+                            onOpenSourceCourseModal={openSourceCourseModal}
                             onSelectCourse={selectCourse} onBack={() => changeSelectedCourse(null)} onEditCourse={openEditCourse}
                             onTogglePublish={togglePublishCourse} onOpenGlobalCourses={openGlobalCourses}
                             onDeleteCourse={deleteCourse} onGenerateItem={generateItem} onSyncStudyTime={syncNow}

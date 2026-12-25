@@ -3,7 +3,7 @@ const {
     Bot, X, Send, Loader2, CheckCircle,
     Sparkles, Minimize, Settings, Plus, Edit2,
     Image, Palette, BarChart, Clock, BookOpen,
-    FileText, Layers, ChevronUp, ChevronDown, Trash2, Target, Users, Globe, Video
+    FileText, Layers, ChevronUp, ChevronDown, Trash2, Target, Users, Globe, Video, Lock
 } = window.Icons;
 
 // ─── Blue AI Course Generator Chat Modal ───────────────────────────────────
@@ -1173,41 +1173,53 @@ function CourseAppearanceTab({ form, setForm, coverInputRef }) {
 
             <div>
                 <label className={labelClass}><Image size={16} /> تصویر کاور</label>
-                <div className="flex items-center gap-4">
-                    {form.preview_image ? (
-                        <div className="w-24 h-24 rounded-xl overflow-hidden relative border border-purple-900/30 group shrink-0">
-                            <img src={form.preview_image} alt="Preview" className="w-full h-full object-cover" />
-                            <div className="absolute inset-0 bg-dark/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer" onClick={() => coverInputRef.current?.click()}>
-                                <Edit2 size={20} className="text-white" />
-                            </div>
-                        </div>
-                    ) : (
-                        <button type="button" onClick={() => coverInputRef.current?.click()} className="w-24 h-24 shrink-0 rounded-xl border-2 border-dashed border-purple-900/50 flex flex-col items-center justify-center text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-primary/5 transition-all">
-                            <Plus size={24} />
-                            <span className="text-xs mt-1">انتخاب</span>
-                        </button>
-                    )}
-                    <div className="flex-1">
-                        <input
-                            type="file" ref={coverInputRef} accept="image/*" className="hidden"
-                            onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) setForm({ ...form, cover_image: file, preview_image: URL.createObjectURL(file) });
-                            }}
-                        />
-                        <p className="text-xs text-slate-400 mb-2 leading-relaxed">یک تصویر زیبا برای کاور دوره خود انتخاب کنید.</p>
+                {form.is_cloned ? (
+                    <div className="flex items-center gap-3 p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] text-xs text-slate-400">
                         {form.preview_image && (
-                            <button type="button" onClick={() => setForm({ ...form, cover_image: null, preview_image: null })} className="text-xs text-red-400 hover:text-red-300 transition-colors">حذف تصویر فعلی</button>
+                            <img src={form.preview_image} alt="Cover" className="w-16 h-16 rounded-lg object-cover shrink-0 border border-white/10" />
                         )}
+                        <div className="flex items-center gap-2">
+                            <Lock size={14} className="text-amber-400 shrink-0" />
+                            <span>افزودن یا تغییر تصویر کاور فقط برای سازنده اصلی دوره مجاز است.</span>
+                        </div>
                     </div>
-                </div>
+                ) : (
+                    <div className="flex items-center gap-4">
+                        {form.preview_image ? (
+                            <div className="w-24 h-24 rounded-xl overflow-hidden relative border border-purple-900/30 group shrink-0">
+                                <img src={form.preview_image} alt="Preview" className="w-full h-full object-cover" />
+                                <div className="absolute inset-0 bg-dark/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer" onClick={() => coverInputRef.current?.click()}>
+                                    <Edit2 size={20} className="text-white" />
+                                </div>
+                            </div>
+                        ) : (
+                            <button type="button" onClick={() => coverInputRef.current?.click()} className="w-24 h-24 shrink-0 rounded-xl border-2 border-dashed border-purple-900/50 flex flex-col items-center justify-center text-slate-500 hover:text-primary hover:border-primary/50 hover:bg-primary/5 transition-all">
+                                <Plus size={24} />
+                                <span className="text-xs mt-1">انتخاب</span>
+                            </button>
+                        )}
+                        <div className="flex-1">
+                            <input
+                                type="file" ref={coverInputRef} accept="image/*" className="hidden"
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) setForm({ ...form, cover_image: file, preview_image: URL.createObjectURL(file) });
+                                }}
+                            />
+                            <p className="text-xs text-slate-400 mb-2 leading-relaxed">یک تصویر زیبا برای کاور دوره خود انتخاب کنید.</p>
+                            {form.preview_image && (
+                                <button type="button" onClick={() => setForm({ ...form, cover_image: null, preview_image: null })} className="text-xs text-red-400 hover:text-red-300 transition-colors">حذف تصویر فعلی</button>
+                            )}
+                        </div>
+                    </div>
+                )}
             </div>
         </>
     );
 }
 
 // Single editable session row inside a chapter (title/description/objectives/concepts/media + reorder/delete)
-function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDown, isFirst, isLast, index }) {
+function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDown, isFirst, isLast, index, canManageMedia = true }) {
     const [expanded, setExpanded] = useState(false);
     const set = (patch) => onChange({ ...session, ...patch });
     const mediaCount = (session.media || []).length;
@@ -1220,20 +1232,22 @@ function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDow
                     placeholder="عنوان جلسه"
                     className="flex-1 bg-dark-lightest border border-purple-900/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all min-w-0"
                 />
-                <button
-                    type="button"
-                    onClick={() => setExpanded(true)}
-                    className={`h-8 px-2.5 shrink-0 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all ${
-                        mediaCount > 0
-                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25'
-                            : 'text-slate-400 hover:text-primary hover:bg-primary/10'
-                    }`}
-                    title="افزودن ویدیو یا تصویر به این جلسه"
-                >
-                    <Video size={14} />
-                    {mediaCount > 0 && <span>{mediaCount}</span>}
-                </button>
-                <button type="button" onClick={() => setExpanded(e => !e)} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all" title={expanded ? 'بستن جزئیات' : 'ویرایش جزئیات و رسانه'}>
+                {canManageMedia && (
+                    <button
+                        type="button"
+                        onClick={() => setExpanded(true)}
+                        className={`h-8 px-2.5 shrink-0 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all ${
+                            mediaCount > 0
+                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25'
+                                : 'text-slate-400 hover:text-primary hover:bg-primary/10'
+                        }`}
+                        title="افزودن ویدیو یا تصویر به این جلسه"
+                    >
+                        <Video size={14} />
+                        {mediaCount > 0 && <span>{mediaCount}</span>}
+                    </button>
+                )}
+                <button type="button" onClick={() => setExpanded(e => !e)} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all" title={expanded ? 'بستن جزئیات' : 'ویرایش جزئیات'}>
                     {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                 </button>
                 <button type="button" onClick={onMoveUp} disabled={isFirst} className="w-8 h-8 shrink-0 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 flex items-center justify-center transition-all disabled:opacity-20 disabled:hover:bg-transparent" title="جابجایی به بالا">
@@ -1260,7 +1274,9 @@ function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDow
                         <label className="block text-xs font-medium text-slate-400 mb-1.5">مفاهیم کلیدی</label>
                         <TagListEditor items={session.key_concepts || []} onChange={v => set({ key_concepts: v })} placeholder="یک مفهوم بنویسید و Enter بزنید..." />
                     </div>
-                    <DraftSessionMediaEditor media={session.media || []} onChange={m => set({ media: m })} />
+                    {canManageMedia && (
+                        <DraftSessionMediaEditor media={session.media || []} onChange={m => set({ media: m })} />
+                    )}
                 </div>
             )}
         </div>
@@ -1268,7 +1284,7 @@ function OutlineSessionEditor({ session, onChange, onRemove, onMoveUp, onMoveDow
 }
 
 // Single chapter block: title/description + its list of sessions
-function OutlineChapterEditor({ chapter, onChange, onRemove, onMoveUp, onMoveDown, isFirst, isLast, index }) {
+function OutlineChapterEditor({ chapter, onChange, onRemove, onMoveUp, onMoveDown, isFirst, isLast, index, canManageMedia = true }) {
     const set = (patch) => onChange({ ...chapter, ...patch });
 
     const updateSession = (idx, next) => {
@@ -1317,6 +1333,7 @@ function OutlineChapterEditor({ chapter, onChange, onRemove, onMoveUp, onMoveDow
                         onMoveUp={() => moveSession(idx, -1)}
                         onMoveDown={() => moveSession(idx, 1)}
                         isFirst={idx === 0} isLast={idx === chapter.sessions.length - 1}
+                        canManageMedia={canManageMedia}
                     />
                 ))}
                 <button type="button" onClick={addSession} className="flex items-center justify-center gap-1.5 text-xs font-medium text-primary/80 hover:text-primary py-2.5 rounded-xl border border-dashed border-primary/25 hover:border-primary/50 hover:bg-primary/5 transition-all mt-1">
@@ -1327,7 +1344,7 @@ function OutlineChapterEditor({ chapter, onChange, onRemove, onMoveUp, onMoveDow
     );
 }
 
-function CourseOutlineTab({ chapters, setChapters }) {
+function CourseOutlineTab({ chapters, setChapters, canManageMedia = true }) {
     const updateChapter = (idx, next) => {
         const list = chapters.slice();
         list[idx] = next;
@@ -1362,6 +1379,7 @@ function CourseOutlineTab({ chapters, setChapters }) {
                     onMoveUp={() => moveChapter(idx, -1)}
                     onMoveDown={() => moveChapter(idx, 1)}
                     isFirst={idx === 0} isLast={idx === chapters.length - 1}
+                    canManageMedia={canManageMedia}
                 />
             ))}
             <button type="button" onClick={addChapter} className="flex items-center justify-center gap-1.5 text-sm font-medium text-primary/80 hover:text-primary py-3 rounded-xl border border-dashed border-primary/25 hover:border-primary/50 hover:bg-primary/5 transition-all">
@@ -1406,7 +1424,7 @@ function CourseFormModal({ headerIcon: HeaderIcon, headerTitle, defaultTab, subm
                 <form onSubmit={onSave} className="flex-1 overflow-y-auto flex flex-col min-h-0">
                     <div className="p-6 flex flex-col gap-6 flex-1">
                         {tab === 'general' && <CourseGeneralTab form={form} setForm={setForm} />}
-                        {tab === 'outline' && <CourseOutlineTab chapters={outlineChapters} setChapters={setOutlineChapters} />}
+                        {tab === 'outline' && <CourseOutlineTab chapters={outlineChapters} setChapters={setOutlineChapters} canManageMedia={!form.is_cloned} />}
                         {tab === 'appearance' && <CourseAppearanceTab form={form} setForm={setForm} coverInputRef={coverInputRef} />}
                     </div>
 

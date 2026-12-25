@@ -1,7 +1,7 @@
 import os
 import hashlib
 import secrets
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, text, event
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from app.config import settings
@@ -36,11 +36,21 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 # SQLite Connection Configuration
-# We allow checking the same thread since SQLite is local and FastAPI runs multi-threaded.
+# Allow multi-threaded access + 30s lock timeout and WAL mode for concurrent users.
+_is_sqlite = settings.database_url.startswith("sqlite")
 engine = create_engine(
-    settings.database_url, 
-    connect_args={"check_same_thread": False}
+    settings.database_url,
+    connect_args={"check_same_thread": False, "timeout": 30} if _is_sqlite else {},
 )
+
+if _is_sqlite:
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_pragmas(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL;")
+        cursor.execute("PRAGMA synchronous=NORMAL;")
+        cursor.execute("PRAGMA busy_timeout=30000;")
+        cursor.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

@@ -1,4 +1,4 @@
-const { CheckCircle, User, Zap, RefreshCw } = window.Icons;
+const { CheckCircle, User, Zap, RefreshCw, Lock } = window.Icons;
 
 const FALLBACK_DEFAULT_MODELS = {
     content_model: 'gemini-flash-lite-latest',
@@ -48,10 +48,17 @@ function EyeIcon({ open }) {
 }
 
 function SettingsView({ settings, setSettings, settingsMeta, onSave, saved, saving, currentUser, onLogout }) {
-    const [activeTab, setActiveTab] = React.useState('ai');
+    const isAmir = (currentUser || '').trim() === 'amir';
+    const [activeTab, setActiveTab] = React.useState(isAmir ? 'ai' : 'profile');
     const [showMainKey, setShowMainKey] = React.useState(false);
     const [showImageKey, setShowImageKey] = React.useState(false);
     const [customMode, setCustomMode] = React.useState({});
+
+    React.useEffect(() => {
+        if (!isAmir && activeTab === 'ai') {
+            setActiveTab('profile');
+        }
+    }, [isAmir, activeTab]);
 
     const defaults = (settingsMeta && settingsMeta.defaults) || FALLBACK_DEFAULT_MODELS;
     const availableModels = (settingsMeta && settingsMeta.available_models) || FALLBACK_AVAILABLE_MODELS;
@@ -230,18 +237,33 @@ function SettingsView({ settings, setSettings, settingsMeta, onSave, saved, savi
                     <h2 className="text-[11px] font-bold mb-3 mt-1 text-slate-400 px-3 tracking-wide">تنظیمات پلتفرم</h2>
 
                     <div className="flex md:flex-col gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('ai')}
-                            className={`flex-1 md:flex-none flex items-center justify-center md:justify-start gap-3 px-4 py-3 rounded-2xl transition-all duration-200 text-[13px] font-bold ${
-                                activeTab === 'ai'
-                                    ? 'bg-primary/20 text-purple-200 border border-primary/30'
-                                    : 'text-slate-300 hover:bg-white/[0.05] hover:text-white border border-transparent'
-                            }`}
-                        >
-                            <Zap size={16} className={activeTab === 'ai' ? 'text-primary' : 'opacity-70'} />
-                            <span>هوش مصنوعی و مدل‌ها</span>
-                        </button>
+                        <div className="relative group/lock flex-1 md:flex-none">
+                            <button
+                                type="button"
+                                onClick={() => isAmir && setActiveTab('ai')}
+                                aria-disabled={!isAmir || undefined}
+                                title={!isAmir ? 'تنظیمات مدل‌ها و هوش مصنوعی فعلاً در دسترس نیست و به‌زودی فعال می‌شود.' : 'هوش مصنوعی و مدل‌ها'}
+                                className={`w-full flex items-center justify-center md:justify-between gap-2 px-4 py-3 rounded-2xl transition-all duration-200 text-[13px] font-bold ${
+                                    !isAmir
+                                        ? 'text-slate-500 bg-white/[0.02] border border-white/[0.05] opacity-60 cursor-not-allowed'
+                                        : activeTab === 'ai'
+                                            ? 'bg-primary/20 text-purple-200 border border-primary/30'
+                                            : 'text-slate-300 hover:bg-white/[0.05] hover:text-white border border-transparent'
+                                }`}
+                            >
+                                <span className="flex items-center gap-3">
+                                    <Zap size={16} className={!isAmir ? 'opacity-50' : activeTab === 'ai' ? 'text-primary' : 'opacity-70'} />
+                                    <span>هوش مصنوعی و مدل‌ها</span>
+                                </span>
+                                {!isAmir && <Lock size={13} className="text-amber-400/90 shrink-0" />}
+                            </button>
+                            {!isAmir && (
+                                <div className="pointer-events-none opacity-0 invisible group-hover/lock:opacity-100 group-hover/lock:visible transition-all duration-150 absolute bottom-full mb-2 right-0 md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:right-full md:mr-2.5 z-50 w-56 px-3.5 py-2.5 rounded-xl bg-[#1a1525]/95 border border-amber-500/35 text-amber-100 text-[11px] font-semibold shadow-2xl backdrop-blur-md flex items-center gap-2 leading-relaxed">
+                                    <Lock size={13} className="text-amber-400 shrink-0" />
+                                    <span>بخش تنظیمات مدل‌ها فعلاً در دسترس نیست و به‌زودی فعال می‌شود.</span>
+                                </div>
+                            )}
+                        </div>
 
                         <button
                             type="button"
@@ -275,7 +297,7 @@ function SettingsView({ settings, setSettings, settingsMeta, onSave, saved, savi
                 <div className="flex-1 p-6 md:p-9 flex flex-col">
                     <form onSubmit={onSave} className="flex-1 flex flex-col h-full">
                         <div className="flex-1 space-y-7 max-w-3xl">
-                            {activeTab === 'ai' && (
+                            {activeTab === 'ai' && isAmir && (
                                 <div className="space-y-6">
                                     <div className="border-b border-white/[0.06] pb-5">
                                         <h3 className="text-xl font-bold text-white mb-1.5">تنظیمات هوش مصنوعی و انتخاب مدل‌ها</h3>

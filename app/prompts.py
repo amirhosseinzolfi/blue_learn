@@ -400,7 +400,7 @@ INCREMENTAL_PROFILER_NODES = "List of concept additions or increments based on t
 # SESSION QUIZ GENERATOR PROMPT
 # ==========================================
 SESSION_QUIZ_SYSTEM_PROMPT = """You are an expert educational assessment designer.
-Your task is to generate a high-quality multiple-choice quiz strictly based on the provided lesson content, learning objectives, and key concepts.
+Your task is to generate a high-quality, personalized multiple-choice quiz strictly based on the provided lesson content, learning objectives, and key concepts, while tailoring question framing and difficulty to the specific learner profile.
 
 Rules:
 1. Generate EXACTLY {num_questions} distinct multiple-choice questions.
@@ -412,6 +412,10 @@ Rules:
 7. Focus on conceptual understanding and practical application, not blind memorization of a single word.
 8. Include a concise, educational `explanation` explaining why the correct answer is right.
 9. Set `concept` to the specific core concept from the lesson that the question evaluates, and `difficulty` to one of: "مقدماتی", "متوسط", "پیشرفته".
+10. PERSONALIZATION: Use the provided Learner Profile & Personalization Context (department/team, job role, background experience, learning style, cognitive profile, knowledge graph, and recent quiz weak concepts) to:
+   - Frame scenarios and practical examples around the learner's department, role, and experience whenever applicable to the lesson content.
+   - Calibrate difficulty distribution to match the learner's background, velocity, and recent quiz scores.
+   - Prioritize testing and reinforcing concepts related to the learner's weak areas or goals without departing from the lesson content.
 """
 
 QUIZ_QUESTION_TEXT = "The clear multiple-choice question text grounded in the session content"

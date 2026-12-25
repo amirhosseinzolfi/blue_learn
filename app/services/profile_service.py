@@ -450,6 +450,33 @@ def rebuild_user_cognitive_profile(db: Session, user_id: int) -> dict:
         db.rollback()
         raise e
 
+def _run_nightly_unprofiled_batch():
+    """Synchronous batch executed in a worker thread at 00:00 Tehran time."""
+    logger.log_info("Nightly updater: Waking up to process unprofiled learning event logs...")
+    db = database.SessionLocal()
+    try:
+        unprofiled_users = db.query(models.LearningEventLog.user_id).filter(
+            models.LearningEventLog.is_profiled == False
+        ).distinct().all()
+
+        if unprofiled_users:
+            logger.log_info(f"Nightly updater: Found {len(unprofiled_users)} users with unprofiled events. Starting updates...")
+            for (user_profile_id,) in unprofiled_users:
+                prof = db.query(models.UserProfile).filter(models.UserProfile.id == user_profile_id).first()
+                if prof:
+                    logger.log_info(f"Nightly updater: Triggering incremental profiling for user_id {prof.user_id}...")
+                    try:
+                        run_profiling_background_task(prof.user_id)
+                    except Exception as run_ex:
+                        logger.log_error(f"Nightly updater: Profiling failed for user_id {prof.user_id}: {str(run_ex)}")
+        else:
+            logger.log_info("Nightly updater: No unprofiled events found.")
+    except Exception as db_ex:
+        logger.log_error(f"Nightly updater database error: {str(db_ex)}")
+    finally:
+        db.close()
+
+
 async def nightly_profile_updater():
     """
     Asynchronous background scheduler that wakes up at 00:00 Asia/Tehran time
@@ -475,33 +502,9 @@ async def nightly_profile_updater():
             
             logger.log_info(f"Nightly updater scheduled: sleeping for {sleep_seconds:.1f} seconds until 00:00 Tehran time.")
             await asyncio.sleep(sleep_seconds)
-            
-            # Woken up! Run profiling for all users with unprofiled events
-            logger.log_info("Nightly updater: Waking up to process unprofiled learning event logs...")
-            db = database.SessionLocal()
-            try:
-                # Find all user IDs with unprofiled logs
-                unprofiled_users = db.query(models.LearningEventLog.user_id).filter(
-                    models.LearningEventLog.is_profiled == False
-                ).distinct().all()
-                
-                if unprofiled_users:
-                    logger.log_info(f"Nightly updater: Found {len(unprofiled_users)} users with unprofiled events. Starting updates...")
-                    for (user_profile_id,) in unprofiled_users:
-                        # Map user_profile_id back to user_id
-                        prof = db.query(models.UserProfile).filter(models.UserProfile.id == user_profile_id).first()
-                        if prof:
-                            logger.log_info(f"Nightly updater: Triggering incremental profiling for user_id {prof.user_id}...")
-                            try:
-                                run_profiling_background_task(prof.user_id)
-                            except Exception as run_ex:
-                                logger.log_error(f"Nightly updater: Profiling failed for user_id {prof.user_id}: {str(run_ex)}")
-                else:
-                    logger.log_info("Nightly updater: No unprofiled events found.")
-            except Exception as db_ex:
-                logger.log_error(f"Nightly updater database error: {str(db_ex)}")
-            finally:
-                db.close()
+
+            # Run synchronous DB/LLM profiling in a worker thread so the event loop stays responsive
+            await asyncio.to_thread(_run_nightly_unprofiled_batch)
                 
         except Exception as loop_ex:
             logger.log_error(f"Nightly updater loop error: {str(loop_ex)}")

@@ -11,7 +11,7 @@ from app.services import agent_service, vector_service
 from app.services.settings_service import resolve_user_ai_config
 from app.services.source_ingestion_service import build_source_context_for_item
 from app.services.quiz_gate_service import ensure_item_unlocked
-from app.api.endpoints.auth import get_current_user
+from app.api.endpoints.auth import get_current_user, require_amir_user
 
 router = APIRouter()
 
@@ -19,7 +19,7 @@ router = APIRouter()
 def chat_course_generator_endpoint(
     request: ChatRequest,
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(require_amir_user)
 ):
     """Receives chat requirements diagnostic turns and returns structured outlining guidelines."""
     logger.log_info("API Endpoint: /chat/course-generator hit")

@@ -71,15 +71,7 @@ function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete
                     </div>
                 </div>
                 <div>
-                    <div className="flex flex-wrap items-center gap-3 mb-4">
-                        <h2 className={`text-3xl md:text-4xl font-bold text-white tracking-tight ${isEnglish(course.short_title || course.title) ? 'ltr-content' : ''}`}>{course.short_title || course.title}</h2>
-                        {course.source_mode && course.source_mode !== 'ai' && (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
-                                <FileText size={13} />
-                                {course.source_mode === 'strict_source' ? 'از منبع شخصی (وفادار)' : 'از منبع شخصی + تکمیل'}
-                            </span>
-                        )}
-                    </div>
+                    <h2 className={`text-3xl md:text-4xl font-bold text-white tracking-tight mb-4 ${isEnglish(course.short_title || course.title) ? 'ltr-content' : ''}`}>{course.short_title || course.title}</h2>
                     <p className={`text-slate-300 text-sm md:text-base leading-relaxed max-w-4xl opacity-90 ${isEnglish(displayDescription) ? 'ltr-content' : ''}`}>{displayDescription}</p>
                 </div>
                 
@@ -628,7 +620,8 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
     );
 }
 
-function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onSyncStudyTime, onQuizSubmitted, onLockedItemClick, onRefreshCourse, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, onOpenSourceCourseModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading, batchGenState, onGenerateAll, onCancelGenerateAll }) {
+function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onSyncStudyTime, onQuizSubmitted, onLockedItemClick, onRefreshCourse, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, onOpenSourceCourseModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading, batchGenState, onGenerateAll, onCancelGenerateAll, currentUser }) {
+    const isAmir = (currentUser || '').trim() === 'amir';
     if (!selectedCourse) {
         if (coursesLoading) {
             return (
@@ -725,21 +718,58 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                         {/* Large, Glowing & Prominent Action Button CTA */}
                         <div className="w-full flex flex-col items-center gap-4 pt-4 relative z-10">
                             <div className="flex flex-wrap items-center justify-center gap-3">
-                                <button
-                                    onClick={onOpenChatModal}
-                                    className="relative group overflow-hidden bg-gradient-to-r from-primary via-indigo-600 to-primary/90 text-white px-8 py-4 rounded-[1.25rem] font-black text-base shadow-[0_0_35px_rgba(168,85,247,0.35)] hover:shadow-[0_0_55px_rgba(168,85,247,0.6)] hover:scale-[1.03] active:scale-[0.98] transition-all duration-300 flex items-center gap-3 cursor-pointer select-none"
-                                >
-                                    <div className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                                    <Sparkles size={20} className="animate-[spin_5s_linear_infinite] text-purple-200" />
-                                    <span>ساخت دوره با هوش مصنوعی بلو</span>
-                                </button>
-                                <button
-                                    onClick={onOpenSourceCourseModal}
-                                    className="group bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 hover:text-white px-7 py-4 rounded-[1.25rem] font-bold text-base transition-all duration-300 flex items-center gap-2.5 cursor-pointer"
-                                >
-                                    <FileText size={20} className="text-emerald-400" />
-                                    <span>ساخت دوره از محتوای خودم</span>
-                                </button>
+                                <div className="relative group/lock">
+                                    <button
+                                        type="button"
+                                        onClick={() => isAmir && onOpenChatModal()}
+                                        aria-disabled={!isAmir || undefined}
+                                        title={!isAmir ? 'ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.' : undefined}
+                                        className={`relative overflow-hidden px-8 py-4 rounded-[1.25rem] font-black text-base transition-all duration-300 flex items-center gap-3 select-none ${
+                                            !isAmir
+                                                ? 'bg-white/[0.05] border border-white/10 text-slate-400 opacity-65 cursor-not-allowed'
+                                                : 'bg-gradient-to-r from-primary via-indigo-600 to-primary/90 text-white shadow-[0_0_35px_rgba(168,85,247,0.35)] hover:shadow-[0_0_55px_rgba(168,85,247,0.6)] hover:scale-[1.03] active:scale-[0.98] cursor-pointer'
+                                        }`}
+                                    >
+                                        {!isAmir ? (
+                                            <Lock size={19} className="text-amber-400 shrink-0" />
+                                        ) : (
+                                            <Sparkles size={20} className="animate-[spin_5s_linear_infinite] text-purple-200" />
+                                        )}
+                                        <span>ساخت دوره با هوش مصنوعی بلو</span>
+                                    </button>
+                                    {!isAmir && (
+                                        <div className="pointer-events-none opacity-0 invisible group-hover/lock:opacity-100 group-hover/lock:visible transition-all duration-150 absolute bottom-full mb-2.5 left-1/2 -translate-x-1/2 z-50 w-64 px-3.5 py-2.5 rounded-xl bg-[#1a1525]/95 border border-amber-500/35 text-amber-100 text-xs font-semibold shadow-2xl backdrop-blur-md flex items-center gap-2 leading-relaxed text-right">
+                                            <Lock size={13} className="text-amber-400 shrink-0" />
+                                            <span>ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.</span>
+                                        </div>
+                                    )}
+                                </div>
+                                <div className="relative group/lock">
+                                    <button
+                                        type="button"
+                                        onClick={() => isAmir && onOpenSourceCourseModal()}
+                                        aria-disabled={!isAmir || undefined}
+                                        title={!isAmir ? 'ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.' : undefined}
+                                        className={`px-7 py-4 rounded-[1.25rem] font-bold text-base transition-all duration-300 flex items-center gap-2.5 ${
+                                            !isAmir
+                                                ? 'bg-white/[0.04] border border-white/10 text-slate-400 opacity-65 cursor-not-allowed'
+                                                : 'bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 hover:text-white cursor-pointer'
+                                        }`}
+                                    >
+                                        {!isAmir ? (
+                                            <Lock size={18} className="text-amber-400 shrink-0" />
+                                        ) : (
+                                            <FileText size={20} className="text-emerald-400" />
+                                        )}
+                                        <span>ساخت دوره از محتوای خودم</span>
+                                    </button>
+                                    {!isAmir && (
+                                        <div className="pointer-events-none opacity-0 invisible group-hover/lock:opacity-100 group-hover/lock:visible transition-all duration-150 absolute bottom-full mb-2.5 left-1/2 -translate-x-1/2 z-50 w-64 px-3.5 py-2.5 rounded-xl bg-[#1a1525]/95 border border-amber-500/35 text-amber-100 text-xs font-semibold shadow-2xl backdrop-blur-md flex items-center gap-2 leading-relaxed text-right">
+                                            <Lock size={13} className="text-amber-400 shrink-0" />
+                                            <span>ساخت دوره جدید فعلاً در دسترس نیست و به‌زودی فعال می‌شود.</span>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
                             <button
                                 onClick={onOpenGlobalCourses}
@@ -807,7 +837,7 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                             onNavItem={navItem} loadingItemId={loadingItemId}
                             isTimerPaused={isTimerPaused} setIsTimerPaused={setIsTimerPaused}
                             onManualTimeUpdate={onManualTimeUpdate}
-                            canManageMedia={!selectedCourse?.source_course_id}
+                            canManageMedia={!selectedCourse?.source_course_id && !selectedCourse?.assigned_by_admin_id}
                             isCoursePublished={Boolean(selectedCourse?.is_published)}
                             onRefreshCourse={onRefreshCourse}
                             onMobileOutlineClick={() => {

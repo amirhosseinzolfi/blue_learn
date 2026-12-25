@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app import database, models
-from app.api.endpoints.auth import get_current_user
+from app.api.endpoints.auth import get_current_user, require_amir_user
 from app.logger import logger
 from app.schemas import (
     SessionMediaLinkRequest,
@@ -111,9 +111,10 @@ def parse_media_link(raw_url: str) -> Tuple[str, str, str]:
     return "image", url, url
 
 
-async def save_uploaded_media_file(upload: UploadFile) -> Tuple[str, str, int]:
+def save_uploaded_media_file(upload: UploadFile) -> Tuple[str, str, int]:
     """
     Validates an uploaded image or video file and streams it to disk in 1MB chunks.
+    Runs synchronously in FastAPI's worker threadpool so the event loop is never blocked.
     Returns (media_type, public_url, size_bytes).
     """
     if not upload or not upload.filename:
@@ -140,7 +141,7 @@ async def save_uploaded_media_file(upload: UploadFile) -> Tuple[str, str, int]:
     try:
         with open(disk_path, "wb") as out_file:
             while True:
-                chunk = await upload.read(CHUNK_READ_SIZE)
+                chunk = upload.file.read(CHUNK_READ_SIZE)
                 if not chunk:
                     break
                 total_bytes += len(chunk)
@@ -246,7 +247,7 @@ def _ensure_author_item(db: Session, item_id: int, user_id: int) -> models.Outli
     item = db.query(models.OutlineItem).filter(models.OutlineItem.id == item_id).first()
     if not item or not item.course or item.course.user_id != user_id:
         raise HTTPException(status_code=404, detail="جلسه مورد نظر یافت نشد.")
-    if item.course.source_course_id is not None:
+    if item.course.source_course_id is not None or item.course.assigned_by_admin_id is not None:
         raise HTTPException(
             status_code=403,
             detail="مدیریت ویدیو و تصویر فقط برای سازنده اصلی دوره مجاز است.",
@@ -255,15 +256,15 @@ def _ensure_author_item(db: Session, item_id: int, user_id: int) -> models.Outli
 
 
 @router.post("/media/upload-draft")
-async def upload_draft_media(
+def upload_draft_media(
     file: UploadFile = File(...),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_amir_user),
 ):
     """
     Uploads an image or video during course creation/editing (before the session is saved).
     Returns the public URL and detected media_type so it can be attached to a draft session.
     """
-    media_type, public_url, size_bytes = await save_uploaded_media_file(file)
+    media_type, public_url, size_bytes = save_uploaded_media_file(file)
     logger.log_success(f"Uploaded draft {media_type} media ({size_bytes} bytes) by user {current_user.id}: {public_url}")
     return {
         "media_type": media_type,
@@ -277,7 +278,7 @@ async def upload_draft_media(
 @router.post("/media/parse-link")
 def parse_draft_media_link(
     payload: SessionMediaLinkRequest,
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_amir_user),
 ):
     """Validates and normalizes an Aparat/YouTube/Vimeo/direct media URL for course creation drafts."""
     media_type, resolved_url, original_url = parse_media_link(payload.url)
@@ -306,7 +307,7 @@ def list_item_media(
 
 
 @router.post("/items/{item_id}/media/upload", response_model=SessionMediaOut)
-async def upload_item_media(
+def upload_item_media(
     item_id: int,
     file: UploadFile = File(...),
     title: str = Form(default=""),
@@ -317,7 +318,7 @@ async def upload_item_media(
 ):
     """Uploads an image or video directly to a session and syncs it to enrolled clones if published."""
     item = _ensure_author_item(db, item_id, current_user.id)
-    media_type, public_url, _ = await save_uploaded_media_file(file)
+    media_type, public_url, _ = save_uploaded_media_file(file)
     pos = position if position in ("top", "bottom") else "top"
     next_order = len(item.media or [])
 
