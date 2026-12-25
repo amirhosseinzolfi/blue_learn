@@ -52,19 +52,43 @@ function ChatModal({
 }) {
     const scrollRef = useRef(null);
     const prevLenRef = useRef(messages.length);
-    const fileInputRef = useRef(null);
-    
-    // UI state
-    const [isPrefsOpen, setIsPrefsOpen] = useState(false);
-    const [isRecording, setIsRecording] = useState(false);
-    const [recordingTime, setRecordingTime] = useState(0);
     const [levelOpen, setLevelOpen] = useState(false);
     const [styleOpen, setStyleOpen] = useState(false);
-    
-    // Refs for recording
-    const mediaRecorderRef = useRef(null);
-    const audioChunksRef = useRef([]);
-    const timerRef = useRef(null);
+    const prefsRef = useRef(null);
+    const [suggestions, setSuggestions] = useState([]);
+    const [loadingSug, setLoadingSug] = useState(false);
+    const [refreshingSug, setRefreshingSug] = useState(false);
+
+    const hasUserMessage = messages.some(m => m.role === 'user');
+
+    React.useEffect(() => {
+        let cancelled = false;
+        setLoadingSug(true);
+        api.fetchRecommendations()
+            .then(res => {
+                if (!cancelled && Array.isArray(res?.recommendations)) {
+                    setSuggestions(res.recommendations.slice(0, 3));
+                }
+            })
+            .catch(() => {})
+            .finally(() => { if (!cancelled) setLoadingSug(false); });
+        return () => { cancelled = true; };
+    }, []);
+
+    const handleRefreshSuggestions = async () => {
+        if (refreshingSug) return;
+        setRefreshingSug(true);
+        try {
+            const res = await api.refreshRecommendations();
+            if (Array.isArray(res?.recommendations)) {
+                setSuggestions(res.recommendations.slice(0, 3));
+            }
+        } catch (err) {
+            console.error(err);
+        } finally {
+            setRefreshingSug(false);
+        }
+    };
 
     React.useEffect(() => {
         const container = scrollRef.current;
@@ -78,369 +102,285 @@ function ChatModal({
         prevLenRef.current = messages.length;
     }, [messages, isLoading]);
 
-    // Cleanup recording timer on unmount
     React.useEffect(() => {
-        return () => {
-            if (timerRef.current) clearInterval(timerRef.current);
+        const onDown = (e) => {
+            if (prefsRef.current && !prefsRef.current.contains(e.target)) {
+                setLevelOpen(false);
+                setStyleOpen(false);
+            }
         };
+        document.addEventListener('mousedown', onDown);
+        return () => document.removeEventListener('mousedown', onDown);
     }, []);
 
-    // File Selector handler
-    const handleFileSelect = (e) => {
-        const files = Array.from(e.target.files || []);
-        files.forEach(file => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                const type = file.type.startsWith('image/') ? 'image' : 'audio';
-                setAttachedFiles(prev => [
-                    ...prev,
-                    { id: Date.now() + Math.random(), name: file.name, type: type, data: reader.result }
-                ]);
-            };
-            reader.readAsDataURL(file);
-        });
-        if (fileInputRef.current) fileInputRef.current.value = '';
-    };
+    const starterIcons = ['Sparkles', 'Target', 'BookOpen'];
+    const levelLabelMap = { beginner: 'مقدماتی', intermediate: 'متوسط', expert: 'پیشرفته', high_expert: 'فوق تخصصی' };
 
-    const removeAttachedFile = (id) => {
-        setAttachedFiles(prev => prev.filter(f => f.id !== id));
-    };
+    const coursePrefsRow = (
+        <div ref={prefsRef} className="flex flex-wrap items-center gap-1.5 select-none">
+            {/* Level Selector */}
+            <div className="relative">
+                <button
+                    type="button"
+                    onClick={() => { setLevelOpen(o => !o); setStyleOpen(false); }}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition-all ${
+                        level !== 'default'
+                            ? 'bg-primary/15 border-primary/35 text-primary'
+                            : 'bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
+                    }`}
+                >
+                    <BarChart size={12} className="shrink-0" />
+                    <span>{{
+                        default: 'سطح: هوشمند', beginner: 'سطح: مقدماتی',
+                        intermediate: 'سطح: متوسط', expert: 'سطح: پیشرفته', high_expert: 'فوق تخصصی'
+                    }[level]}</span>
+                    <ChevronDown size={11} className={`transition-transform ${levelOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {levelOpen && (
+                    <div className="absolute bottom-full mb-2 right-0 z-50 min-w-[155px] bg-[#16141f]/95 border border-white/[0.08] rounded-2xl shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden backdrop-blur-xl">
+                        {[['default','هوشمند','انتخاب خودکار'],['beginner','مقدماتی','شروع از صفر'],['intermediate','متوسط','دانش پایه'],['expert','پیشرفته','تخصصی'],['high_expert','فوق تخصصی','حرفه‌ای']].map(([val, label, sub]) => (
+                            <button
+                                key={val} type="button"
+                                onClick={() => { setLevel(val); setLevelOpen(false); }}
+                                className={`w-full text-right px-3.5 py-2 flex flex-col gap-0.5 transition-all ${
+                                    level === val ? 'bg-primary/15 text-primary' : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                                }`}
+                            >
+                                <span className="text-xs font-semibold">{label}</span>
+                                <span className="text-[10px] opacity-60">{sub}</span>
+                            </button>
+                        ))}
+                    </div>
+                )}
+            </div>
 
-    // Microphone Recording handlers
-    const startRecording = async () => {
-        try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            mediaRecorderRef.current = new MediaRecorder(stream);
-            audioChunksRef.current = [];
+            {/* Learning Style Selector */}
+            <div className="relative">
+                <button
+                    type="button"
+                    onClick={() => { setStyleOpen(o => !o); setLevelOpen(false); }}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition-all ${
+                        learningStyle !== 'default'
+                            ? 'bg-primary/15 border-primary/35 text-primary'
+                            : 'bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
+                    }`}
+                >
+                    <BookOpen size={12} className="shrink-0" />
+                    <span>{{
+                        default: 'سبک: هوشمند', practical: 'سبک: عملی',
+                        theoretical: 'سبک: تئوری', visual: 'سبک: بصری'
+                    }[learningStyle]}</span>
+                    <ChevronDown size={11} className={`transition-transform ${styleOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {styleOpen && (
+                    <div className="absolute bottom-full mb-2 right-0 z-50 min-w-[155px] bg-[#16141f]/95 border border-white/[0.08] rounded-2xl shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden backdrop-blur-xl">
+                        {[['default','هوشمند','انتخاب خودکار'],['practical','عملی','پروژه‌محور'],['theoretical','تئوری','مفهومی'],['visual','بصری','ویدیومحور']].map(([val, label, sub]) => (
+                            <button
+                                key={val} type="button"
+                                onClick={() => { setLearningStyle(val); setStyleOpen(false); }}
+                                className={`w-full text-right px-3.5 py-2 flex flex-col gap-0.5 transition-all ${
+                                    learningStyle === val ? 'bg-primary/15 text-primary' : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                                }`}
+                            >
+                                <span className="text-xs font-semibold">{label}</span>
+                                <span className="text-[10px] opacity-60">{sub}</span>
+                            </button>
+                        ))}
+                    </div>
+                )}
+            </div>
 
-            mediaRecorderRef.current.ondataavailable = (e) => {
-                if (e.data.size > 0) {
-                    audioChunksRef.current.push(e.data);
-                }
-            };
-
-            mediaRecorderRef.current.onstop = () => {
-                const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/mp3' });
-                const reader = new FileReader();
-                reader.onloadend = () => {
-                    setAttachedFiles(prev => [
-                        ...prev,
-                        { id: Date.now() + Math.random(), name: `صدای ضبط‌شده (${recordingTime} ثانیه).mp3`, type: 'audio', data: reader.result }
-                    ]);
-                };
-                reader.readAsDataURL(audioBlob);
-                stream.getTracks().forEach(track => track.stop());
-            };
-
-            mediaRecorderRef.current.start();
-            setIsRecording(true);
-            setRecordingTime(0);
-
-            timerRef.current = setInterval(() => {
-                setRecordingTime(prev => prev + 1);
-            }, 1000);
-
-        } catch (err) {
-            console.error("Recording error:", err);
-            alert("امکان دسترسی به میکروفون وجود ندارد. لطفا مجوزهای دسترسی را بررسی نمایید.");
-        }
-    };
-
-    const stopRecording = () => {
-        if (mediaRecorderRef.current && isRecording) {
-            mediaRecorderRef.current.stop();
-            setIsRecording(false);
-            if (timerRef.current) {
-                clearInterval(timerRef.current);
-                timerRef.current = null;
-            }
-        }
-    };
+            {/* Sessions Count */}
+            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition-all ${
+                durationSessions > 0
+                    ? 'bg-primary/15 border-primary/35 text-primary'
+                    : 'bg-white/[0.03] border-white/[0.06] text-slate-400'
+            }`}>
+                <Clock size={12} className="shrink-0" />
+                <span>جلسات:</span>
+                <input
+                    type="number" min="1" max="50"
+                    value={durationSessions || ''}
+                    placeholder="هوشمند"
+                    onClick={e => e.stopPropagation()}
+                    onChange={(e) => {
+                        const val = parseInt(e.target.value);
+                        setDurationSessions(isNaN(val) ? 0 : val);
+                    }}
+                    className="bg-transparent border-0 w-11 text-center focus:ring-0 focus:outline-none placeholder:text-slate-500 p-0 font-bold text-slate-200"
+                />
+            </div>
+        </div>
+    );
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark/90 backdrop-blur-md p-4">
-            <div className="w-full max-w-4xl h-full max-h-[90vh] flex flex-col bg-dark-lighter border border-purple-500/15 rounded-3xl shadow-[0_15px_50px_rgba(0,0,0,0.5)] overflow-hidden relative">
-                
-                {/* Header Controls (Minimal Close Button on Left/Right) */}
-                <div className="absolute top-4 left-4 z-20">
-                    <button 
-                        onClick={onClose} 
-                        className="w-10 h-10 rounded-xl bg-dark-lightest/40 flex items-center justify-center text-slate-400 hover:bg-red-500/20 hover:text-red-400 transition-all backdrop-blur-sm border border-purple-500/5"
-                        title="بستن"
-                    >
-                        <X size={20} />
-                    </button>
-                </div>
+        <div className="fixed inset-0 z-50 flex flex-col bg-[#111016] overflow-hidden animate-in fade-in duration-200">
+            {/* Soft ambient top light glow */}
+            <div className="pointer-events-none fixed inset-0 overflow-hidden">
+                <div className="absolute -top-40 -right-24 w-[520px] h-[520px] rounded-full bg-purple-600/15 blur-[130px]" />
+                <div className="absolute -top-48 left-1/4 w-[420px] h-[360px] rounded-full bg-indigo-500/10 blur-[140px]" />
+            </div>
 
-                {/* Main scrollable area */}
-                <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-6 scroll-smooth pt-12" ref={scrollRef}>
-                    
-                    {/* Logo Intro */}
-                    <div className="text-center mb-8 mt-4">
-                        <div className="w-14 h-14 mx-auto rounded-2xl bg-primary/10 flex items-center justify-center text-primary border border-primary/20 shadow-[0_0_20px_rgba(168,85,247,0.15)] mb-3">
-                            <Bot size={28} className="animate-pulse" />
-                        </div>
-                        <h2 className="text-xl font-bold text-white tracking-tight">بلو</h2>
-                        <p className="text-xs text-primary font-medium mt-1">معمار هوشمند آموزش شخصی‌سازی شده شما</p>
+            {/* Minimal Top Bar */}
+            <header className="relative z-20 h-16 px-5 md:px-8 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-primary/30 to-indigo-500/20 border border-primary/30 flex items-center justify-center text-primary shadow-[0_0_20px_rgba(168,85,247,0.2)]">
+                        <Sparkles size={15} />
                     </div>
+                    <span className="text-sm font-bold text-slate-100">طراحی هوشمند دوره</span>
+                </div>
+                <button
+                    onClick={onClose}
+                    className="w-9 h-9 rounded-full bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.06] flex items-center justify-center text-slate-400 hover:text-rose-300 transition-all"
+                    title="بستن"
+                >
+                    <X size={18} />
+                </button>
+            </header>
 
-                    {/* Messages list */}
-                    {messages.map((msg, idx) => (
-                        <div key={idx} className="flex flex-col w-full">
-                            {msg.role === 'user' ? (
-                                <div className="bg-primary/10 text-slate-200 px-6 py-3.5 rounded-2xl rounded-tr-none max-w-[75%] border border-primary/15 shadow-sm ml-auto text-sm leading-relaxed mb-6">
-                                    
-                                    {/* Text Content */}
-                                    {msg.content && <p className="whitespace-pre-line">{msg.content}</p>}
-                                    
-                                    {/* Visual files previews */}
-                                    {(msg.images?.length > 0 || msg.audio?.length > 0) && (
-                                        <div className="flex flex-wrap gap-2 mt-2 pt-2 border-t border-primary/10">
-                                            {msg.images?.map((img, i) => (
-                                                <img key={i} src={img} className="w-16 h-16 object-cover rounded-lg border border-white/10" />
-                                            ))}
-                                            {msg.audio?.map((aud, i) => (
-                                                <div key={i} className="flex items-center gap-1.5 bg-dark-lighter/50 px-2.5 py-1 rounded-lg text-[10px] text-slate-300">
-                                                    <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                                                    <span>صوت پیوست</span>
+            {/* Main Scrollable Canvas */}
+            <div className="relative z-10 flex-1 overflow-y-auto scroll-smooth" ref={scrollRef}>
+                <div className="max-w-3xl mx-auto px-4 md:px-6 min-h-full flex flex-col justify-between pb-10">
+                    {!hasUserMessage ? (
+                        /* Welcome Empty State (inspired by minimal AI studio) */
+                        <div className="flex-1 flex flex-col items-center justify-center text-center py-10">
+                            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-500/30 via-primary/25 to-indigo-500/25 border border-primary/35 flex items-center justify-center text-purple-200 shadow-[0_0_50px_rgba(168,85,247,0.35)] mb-6">
+                                <Sparkles size={30} />
+                            </div>
+                            <p className="text-xs font-medium text-slate-400 tracking-wide mb-2">به معمار هوشمند بلو خوش آمدید</p>
+                            <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight mb-9">
+                                چه موضوعی می‌خواهید یاد بگیرید؟
+                            </h2>
+
+                            <div className="w-full max-w-2xl space-y-3">
+                                <div className="flex items-center justify-between px-1">
+                                    <span className="text-[11px] font-medium text-slate-400">پیشنهادهای هوشمند بر اساس پروفایل شما</span>
+                                    <button
+                                        type="button"
+                                        onClick={handleRefreshSuggestions}
+                                        disabled={refreshingSug}
+                                        title="دریافت پیشنهادهای جدید"
+                                        className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-primary transition-colors disabled:opacity-50"
+                                    >
+                                        <window.Icons.RefreshCw size={12} className={refreshingSug ? 'animate-spin' : ''} />
+                                        <span>پیشنهاد جدید</span>
+                                    </button>
+                                </div>
+
+                                {loadingSug && suggestions.length === 0 ? (
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        {[0, 1, 2].map(i => (
+                                            <div key={i} className="h-[112px] rounded-2xl bg-white/[0.02] border border-white/[0.05] animate-pulse" />
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        {suggestions.map((s, idx) => {
+                                            const IconComp = window.Icons[starterIcons[idx % starterIcons.length]] || Sparkles;
+                                            return (
+                                                <button
+                                                    key={idx}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setInput(s.prompt || s.title);
+                                                        if (s.level && s.level !== 'default') setLevel(s.level);
+                                                    }}
+                                                    className="group text-right p-4 rounded-2xl bg-white/[0.025] hover:bg-primary/[0.07] border border-white/[0.06] hover:border-primary/35 transition-all flex flex-col justify-between gap-3 min-h-[118px]"
+                                                >
+                                                    <div>
+                                                        <span className="block text-xs font-bold text-slate-200 group-hover:text-white leading-relaxed">{s.title}</span>
+                                                        {s.reason && (
+                                                            <span className="block text-[10.5px] text-slate-500 group-hover:text-slate-400 mt-1 line-clamp-2 leading-relaxed">{s.reason}</span>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex items-center justify-between pt-1">
+                                                        <IconComp size={14} className="text-slate-500 group-hover:text-primary transition-colors" />
+                                                        {s.level && levelLabelMap[s.level] && (
+                                                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.04] text-slate-400 group-hover:bg-primary/15 group-hover:text-purple-200">
+                                                                {levelLabelMap[s.level]}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    ) : (
+                        /* Active Conversation Stream (Clean, Borderless AI Prose) */
+                        <div className="py-6 space-y-7">
+                            {messages.map((msg, idx) => (
+                                <div key={idx} className="flex flex-col w-full">
+                                    {msg.role === 'user' ? (
+                                        <div className="bg-primary/15 border border-primary/25 text-slate-100 px-5 py-3.5 rounded-2xl rounded-tr-sm max-w-[82%] ml-auto text-[16px] leading-[1.85] space-y-2">
+                                            {(msg.images?.length > 0 || msg.audio?.length > 0) && (
+                                                <div className="flex flex-wrap gap-2">
+                                                    {msg.images?.map((img, i) => (
+                                                        <img key={i} src={img} className="w-16 h-16 object-cover rounded-xl border border-primary/25" />
+                                                    ))}
+                                                    {msg.audio?.map((aud, i) => (
+                                                        <div key={i} className="inline-flex items-center gap-1.5 bg-primary/20 px-2.5 py-1 rounded-lg text-xs text-purple-200">
+                                                            <MicIcon size={12} />
+                                                            <span>پیام صوتی</span>
+                                                        </div>
+                                                    ))}
                                                 </div>
-                                            ))}
+                                            )}
+                                            {msg.content && <p className="whitespace-pre-line">{msg.content}</p>}
+                                        </div>
+                                    ) : (
+                                        <div className="w-full py-1">
+                                            <div
+                                                dangerouslySetInnerHTML={{ __html: marked.parse(msg.content || '...') }}
+                                                className={`prose prose-base prose-invert prose-purple max-w-none prose-p:text-slate-200 prose-p:my-2.5 prose-headings:text-white prose-li:text-slate-200 prose-a:text-primary text-[16px] md:text-[16.5px] leading-[1.95] ${isEnglish(msg.content) ? 'ltr-content' : ''}`}
+                                            />
+                                            {idx === messages.length - 1 && pendingCourseData && (
+                                                <div className="mt-5">
+                                                    <button
+                                                        onClick={() => onAcceptCourse(autoGenerateSessionCovers)}
+                                                        className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:brightness-110 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 text-xs shadow-lg shadow-emerald-900/30 transition-all active:scale-95 w-fit"
+                                                    >
+                                                        <CheckCircle size={16} /> تایید و ساخت دوره
+                                                    </button>
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </div>
-                            ) : (
-                                <div className="text-slate-300 w-full text-sm leading-relaxed py-4 pr-5 border-r-[3px] border-primary/40 mb-6">
-                                    <div 
-                                        dangerouslySetInnerHTML={{ __html: marked.parse(msg.content || '...') }} 
-                                        className={`prose prose-invert prose-purple max-w-none prose-p:text-slate-300 prose-p:my-1.5 prose-headings:text-white prose-a:text-primary text-sm ${isEnglish(msg.content) ? 'ltr-content' : ''}`} 
-                                    />
-                                    
-                                    {idx === messages.length - 1 && pendingCourseData && (
-                                        <div className="mt-4 flex flex-col gap-4">
-                                            <button 
-                                                onClick={() => onAcceptCourse(autoGenerateSessionCovers)} 
-                                                className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 text-xs shadow-md transition-all hover:scale-103 w-fit"
-                                            >
-                                                <CheckCircle size={16} /> تایید و ساخت دوره
-                                            </button>
-                                        </div>
-                                    )}
+                            ))}
+                            {isLoading && (
+                                <div className="flex items-center gap-2.5 py-2 text-slate-400">
+                                    <Loader2 size={16} className="text-primary animate-spin" />
+                                    <span className="animate-pulse text-xs">بلو در حال فکر کردن...</span>
                                 </div>
                             )}
-                        </div>
-                    ))}
-                    {isLoading && (
-                        <div className="flex items-center gap-3 pr-4 border-r-2 border-primary/20 py-2">
-                            <Loader2 size={20} className="text-primary animate-spin" />
-                            <span className="animate-pulse text-xs text-slate-400">بلو در حال فکر کردن...</span>
                         </div>
                     )}
                 </div>
+            </div>
 
-                {/* Footer Input Area */}
-                <div className="p-4 md:p-6 bg-gradient-to-t from-dark-lighter via-dark-lighter to-transparent shrink-0">
-                    <form 
-                        onSubmit={(e) => { e.preventDefault(); onSend(); }} 
-                        className="flex flex-col max-w-3xl mx-auto w-full"
-                    >
-                        {/* Course preferences/options row directly above the input capsule */}
-                        <div className="flex flex-wrap gap-2 mb-3 justify-start px-1 select-none">
-
-                            {/* ── Level Selector (custom popup) ── */}
-                            <div className="relative">
-                                <button
-                                    type="button"
-                                    onClick={() => { setLevelOpen(o => !o); setStyleOpen(false); }}
-                                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all ${
-                                        level !== 'default'
-                                            ? 'bg-primary/15 border-primary/40 text-primary'
-                                            : 'bg-purple-900/20 border-purple-500/15 text-slate-300 hover:border-primary/30 hover:text-slate-100'
-                                    }`}
-                                >
-                                    <BarChart size={13} className="shrink-0" />
-                                    <span>سطح دوره: <span className="font-bold">{{
-                                        default: 'هوشمند', beginner: 'مقدماتی',
-                                        intermediate: 'متوسط', expert: 'پیشرفته', high_expert: 'فوق تخصصی'
-                                    }[level]}</span></span>
-                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 ${levelOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"/></svg>
-                                </button>
-                                {levelOpen && (
-                                    <div className="absolute bottom-full mb-2 right-0 z-50 min-w-[160px] bg-[#1a1525] border border-purple-500/20 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.5)] overflow-hidden backdrop-blur-sm">
-                                        <div className="px-3 pt-2.5 pb-1 text-[10px] font-bold text-primary/70 uppercase tracking-widest border-b border-purple-500/10">سطح دوره</div>
-                                        {[['default','هوشمند 🤖','انتخاب خودکار'],['beginner','مقدماتی','شروع از صفر'],['intermediate','متوسط','دانش پایه'],['expert','پیشرفته','تخصصی'],['high_expert','فوق تخصصی','حرفه‌ای']].map(([val, label, sub]) => (
-                                            <button
-                                                key={val} type="button"
-                                                onClick={() => { setLevel(val); setLevelOpen(false); }}
-                                                className={`w-full text-right px-4 py-2.5 flex flex-col gap-0.5 transition-all ${
-                                                    level === val
-                                                        ? 'bg-primary/15 text-primary'
-                                                        : 'text-slate-300 hover:bg-purple-900/30 hover:text-white'
-                                                }`}
-                                            >
-                                                <span className="text-xs font-semibold">{label}</span>
-                                                <span className="text-[10px] opacity-60">{sub}</span>
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* ── Learning Style Selector (custom popup) ── */}
-                            <div className="relative">
-                                <button
-                                    type="button"
-                                    onClick={() => { setStyleOpen(o => !o); setLevelOpen(false); }}
-                                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all ${
-                                        learningStyle !== 'default'
-                                            ? 'bg-primary/15 border-primary/40 text-primary'
-                                            : 'bg-purple-900/20 border-purple-500/15 text-slate-300 hover:border-primary/30 hover:text-slate-100'
-                                    }`}
-                                >
-                                    <BookOpen size={13} className="shrink-0" />
-                                    <span>سبک یادگیری: <span className="font-bold">{{
-                                        default: 'هوشمند', practical: 'عملی',
-                                        theoretical: 'تئوری', visual: 'بصری'
-                                    }[learningStyle]}</span></span>
-                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 ${styleOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"/></svg>
-                                </button>
-                                {styleOpen && (
-                                    <div className="absolute bottom-full mb-2 right-0 z-50 min-w-[160px] bg-[#1a1525] border border-purple-500/20 rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.5)] overflow-hidden backdrop-blur-sm">
-                                        <div className="px-3 pt-2.5 pb-1 text-[10px] font-bold text-primary/70 uppercase tracking-widest border-b border-purple-500/10">سبک یادگیری</div>
-                                        {[['default','هوشمند 🤖','انتخاب خودکار'],['practical','عملی','پروژه‌محور'],['theoretical','تئوری','مفهومی'],['visual','بصری','ویدیو‌محور']].map(([val, label, sub]) => (
-                                            <button
-                                                key={val} type="button"
-                                                onClick={() => { setLearningStyle(val); setStyleOpen(false); }}
-                                                className={`w-full text-right px-4 py-2.5 flex flex-col gap-0.5 transition-all ${
-                                                    learningStyle === val
-                                                        ? 'bg-primary/15 text-primary'
-                                                        : 'text-slate-300 hover:bg-purple-900/30 hover:text-white'
-                                                }`}
-                                            >
-                                                <span className="text-xs font-semibold">{label}</span>
-                                                <span className="text-[10px] opacity-60">{sub}</span>
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* ── Sessions count ── */}
-                            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all ${
-                                durationSessions > 0
-                                    ? 'bg-primary/15 border-primary/40 text-primary'
-                                    : 'bg-purple-900/20 border-purple-500/15 text-slate-300'
-                            }`}>
-                                <Clock size={13} className="shrink-0" />
-                                <span>تعداد جلسات:</span>
-                                <input
-                                    type="number"
-                                    min="1" max="50"
-                                    value={durationSessions || ''}
-                                    placeholder="هوشمند"
-                                    onClick={e => e.stopPropagation()}
-                                    onChange={(e) => {
-                                        const val = parseInt(e.target.value);
-                                        setDurationSessions(isNaN(val) ? 0 : val);
-                                    }}
-                                    className="bg-transparent border-0 w-12 text-center focus:ring-0 focus:outline-none placeholder:text-slate-500 p-0 font-bold"
-                                />
-                            </div>
-                        </div>
-
-                        {/* Input Box capsule */}
-                        <div className="bg-dark-lightest/60 border border-purple-500/10 rounded-2xl p-2 shadow-xl hover:border-primary/10 focus-within:border-primary/30 transition-all flex flex-col">
-                            {/* Selected Files Preview in footer */}
-                            {attachedFiles.length > 0 && (
-                                <div className="flex flex-wrap gap-2 mb-2 pb-2 border-b border-purple-500/5 px-1">
-                                    {attachedFiles.map(file => (
-                                        <div key={file.id} className="flex items-center gap-2 bg-dark border border-purple-500/10 rounded-xl p-1.5 pr-2.5 text-[10px] text-slate-300 shadow">
-                                            {file.type === 'image' ? (
-                                                <img src={file.data} className="w-6 h-6 rounded-md object-cover" />
-                                            ) : (
-                                                <div className="w-6 h-6 rounded-md bg-primary/25 flex items-center justify-center text-primary font-mono text-[8px] font-bold">صدا</div>
-                                            )}
-                                            <span className="max-w-[120px] truncate">{file.name}</span>
-                                            <button type="button" onClick={() => removeAttachedFile(file.id)} className="text-slate-400 hover:text-red-400 p-0.5">
-                                                <X size={12} />
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-
-                            {/* Voice Recording wave visualizer */}
-                            {isRecording && (
-                                <div className="flex items-center justify-between bg-red-500/10 border border-red-500/20 rounded-xl p-2 mb-2 text-red-400 text-xs animate-pulse">
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-                                        <span>در حال ضبط صدا...</span>
-                                    </div>
-                                    <div className="flex items-center gap-3">
-                                        <span className="font-mono font-medium">{recordingTime} ثانیه</span>
-                                        <button 
-                                            type="button" 
-                                            onClick={stopRecording} 
-                                            className="bg-red-500 text-white px-3 py-1 rounded-md text-[10px] font-bold hover:bg-red-600 transition-all"
-                                        >
-                                            توقف
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className="flex items-center gap-1.5">
-                                <input
-                                    type="file" ref={fileInputRef} onChange={handleFileSelect} accept="image/*,audio/*" multiple className="hidden"
-                                />
-
-                                {/* Voice Record button — LEFT side */}
-                                <button
-                                    type="button"
-                                    onClick={isRecording ? stopRecording : startRecording}
-                                    disabled={isLoading}
-                                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0 self-center border ${
-                                        isRecording
-                                            ? 'bg-red-500/20 border-red-500/40 text-red-400 hover:bg-red-500/30'
-                                            : 'bg-purple-900/25 border-purple-500/20 text-purple-300 hover:bg-primary/20 hover:text-primary hover:border-primary/30'
-                                    }`}
-                                    title="ضبط صدا"
-                                >
-                                    <MicIcon size={17} />
-                                </button>
-
-                                {/* Paperclip Attach button — LEFT side */}
-                                <button
-                                    type="button"
-                                    onClick={() => fileInputRef.current?.click()}
-                                    disabled={isLoading || isRecording}
-                                    className="w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0 self-center border bg-purple-900/25 border-purple-500/20 text-purple-300 hover:bg-primary/20 hover:text-primary hover:border-primary/30 disabled:opacity-40"
-                                    title="پیوست تصویر یا فایل صوتی"
-                                >
-                                    <PaperclipIcon size={17} />
-                                </button>
-
-                                {/* Text Input field — MIDDLE (flex-1) */}
-                                <input
-                                    type="text" value={input} onChange={(e) => setInput(e.target.value)}
-                                    placeholder={pendingCourseData ? 'تغییرات مورد نظر را بنویسید...' : 'پاسخ یا موضوع خود را بنویسید...'}
-                                    className="flex-1 bg-transparent border-0 py-2.5 px-2 text-sm text-slate-200 focus:outline-none focus:ring-0 placeholder:text-slate-500 self-center min-w-0"
-                                    disabled={isLoading || isRecording} autoFocus
-                                    onClick={() => { setLevelOpen(false); setStyleOpen(false); }}
-                                />
-
-                                {/* Send button — RIGHT side, minimal arrow */}
-                                <button
-                                    type="submit"
-                                    disabled={isLoading || isRecording || (!input.trim() && attachedFiles.length === 0)}
-                                    className="w-10 h-10 rounded-xl bg-primary hover:bg-primary/90 active:scale-95 text-white flex items-center justify-center transition-all shrink-0 self-center shadow-[0_0_12px_rgba(168,85,247,0.35)] disabled:opacity-25 disabled:shadow-none"
-                                    title="ارسال"
-                                >
-                                    <ArrowLeftIcon size={17} />
-                                </button>
-                            </div>
-                        </div>
-                    </form>
-                    <p className="text-center text-[10px] text-slate-500 mt-2 font-mono font-medium">Powered by Blue AI Assistant</p>
+            {/* Unified Floating Bottom Composer */}
+            <div className="relative z-20 shrink-0 bg-gradient-to-t from-[#111016] via-[#111016]/95 to-transparent pt-4 pb-5 px-4 md:px-6">
+                <div className="max-w-3xl mx-auto space-y-2.5">
+                    {coursePrefsRow}
+                    <CoachInputBox
+                        input={input}
+                        setInput={setInput}
+                        selectedAction={null}
+                        setSelectedAction={() => {}}
+                        attachedMedia={attachedFiles}
+                        setAttachedMedia={setAttachedFiles}
+                        isLoading={isLoading}
+                        onSend={onSend}
+                        vColor={{ classes: { from: 'from-primary', to: 'to-indigo-500' } }}
+                        size="large"
+                        enableActions={false}
+                        showGlow={true}
+                        placeholder={pendingCourseData ? 'تغییرات مورد نظر را بنویسید...' : 'موضوع دوره یا هدف یادگیری خود را بنویسید...'}
+                    />
+                    <p className="text-center text-[10px] text-slate-500 font-medium">Powered by Blue AI</p>
                 </div>
             </div>
         </div>
@@ -458,7 +398,10 @@ function CoachInputBox({
     isLoading,
     onSend,
     vColor,
-    size = 'compact'
+    size = 'compact',
+    enableActions = true,
+    showGlow = false,
+    placeholder = null
 }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const [query, setQuery] = useState('');
@@ -609,16 +552,18 @@ function CoachInputBox({
         setInput(val);
 
         // Detect `@query` right before cursor
-        const cursor = e.target.selectionStart ?? val.length;
-        const beforeCursor = val.slice(0, cursor);
-        const match = beforeCursor.match(/(?:^|\s)@([^\s]*)$/);
-        if (match) {
-            setQuery(match[1] || '');
-            setMenuOpen(true);
-            setHighlightIdx(0);
-        } else if (menuOpen && query !== null) {
-            setMenuOpen(false);
-            setQuery('');
+        if (enableActions) {
+            const cursor = e.target.selectionStart ?? val.length;
+            const beforeCursor = val.slice(0, cursor);
+            const match = beforeCursor.match(/(?:^|\s)@([^\s]*)$/);
+            if (match) {
+                setQuery(match[1] || '');
+                setMenuOpen(true);
+                setHighlightIdx(0);
+            } else if (menuOpen && query !== null) {
+                setMenuOpen(false);
+                setQuery('');
+            }
         }
     };
 
@@ -678,15 +623,15 @@ function CoachInputBox({
     };
 
     const canSend = !isLoading && !isRecording && (Boolean(input.trim()) || Boolean(selectedAction) || attachedMedia.length > 0);
-    const activePlaceholder = selectedAction
+    const activePlaceholder = placeholder || (selectedAction
         ? selectedAction.placeholder
-        : 'سوال خود را بپرسید یا @ را تایپ کنید...';
+        : (enableActions ? 'سوال خود را بپرسید یا @ را تایپ کنید...' : 'پیام خود را بنویسید...'));
     const SelectedIcon = selectedAction ? (window.Icons[selectedAction.icon] || Sparkles) : null;
 
     return (
         <div ref={wrapperRef} className="relative w-full">
             {/* Minimal Glassmorphic Action Popover */}
-            {menuOpen && (
+            {enableActions && menuOpen && (
                 <div className={`absolute bottom-full mb-2.5 right-0 left-0 z-40 bg-[#141120]/95 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-[0_18px_50px_rgba(0,0,0,0.75)] overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-150 ${isLarge ? 'max-w-md' : ''}`}>
                     <div className="px-3.5 py-2 border-b border-white/[0.05] flex items-center justify-between">
                         <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
@@ -732,8 +677,12 @@ function CoachInputBox({
             {/* Unified Minimal Two-Row Input Container (RTL) */}
             <form
                 onSubmit={(e) => { e.preventDefault(); triggerSend(); }}
-                className={`bg-dark-lightest/55 border border-white/[0.07] focus-within:border-primary/45 focus-within:bg-dark-lightest/75 transition-all ${
-                    isLarge ? 'rounded-[1.35rem] px-3.5 pt-2.5 pb-2' : 'rounded-2xl px-3 pt-2 pb-1.5'
+                className={`bg-[#1a1824]/90 backdrop-blur-xl border transition-all ${
+                    showGlow
+                        ? 'border-purple-400/20 shadow-[0_0_40px_rgba(168,85,247,0.12),0_16px_40px_rgba(0,0,0,0.45)] focus-within:border-primary/50 focus-within:shadow-[0_0_45px_rgba(168,85,247,0.22),0_16px_40px_rgba(0,0,0,0.5)]'
+                        : 'border-white/[0.08] focus-within:border-primary/45 focus-within:bg-[#1e1b29]/95'
+                } ${
+                    isLarge ? 'rounded-[1.35rem] px-4 pt-3 pb-2.5' : 'rounded-2xl px-3 pt-2 pb-1.5'
                 }`}
             >
                 <input
@@ -871,24 +820,26 @@ function CoachInputBox({
                                 >
                                     <Plus size={15} />
                                 </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setQuery('');
-                                        setMenuOpen(o => !o);
-                                        textareaRef.current?.focus();
-                                    }}
-                                    disabled={isLoading}
-                                    title="دستورات هوشمند (@)"
-                                    className={`h-6 px-1.5 rounded-full flex items-center gap-1 text-[11px] transition-all ${
-                                        menuOpen || selectedAction
-                                            ? 'bg-primary/15 text-primary'
-                                            : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
-                                    }`}
-                                >
-                                    <span className="text-xs font-bold leading-none">@</span>
-                                    <span className="text-[11px] font-medium">دستورات</span>
-                                </button>
+                                {enableActions && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setQuery('');
+                                            setMenuOpen(o => !o);
+                                            textareaRef.current?.focus();
+                                        }}
+                                        disabled={isLoading}
+                                        title="دستورات هوشمند (@)"
+                                        className={`h-6 px-1.5 rounded-full flex items-center gap-1 text-[11px] transition-all ${
+                                            menuOpen || selectedAction
+                                                ? 'bg-primary/15 text-primary'
+                                                : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'
+                                        }`}
+                                    >
+                                        <span className="text-xs font-bold leading-none">@</span>
+                                        <span className="text-[11px] font-medium">دستورات</span>
+                                    </button>
+                                )}
                             </div>
 
                             <div className="flex items-center gap-1">
@@ -942,100 +893,138 @@ function CoachFullScreenModal({ messages, input, setInput, selectedAction, setSe
         prevLenRef.current = messages.length;
     }, [messages, isLoading]);
 
+    const featuredActions = COACH_ACTIONS.slice(0, 3);
+
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark/95 backdrop-blur-xl p-4">
-            <div className="w-full max-w-4xl h-full max-h-[90vh] flex flex-col bg-dark-lighter border border-purple-500/20 rounded-[2.5rem] shadow-[0_0_80px_rgba(168,85,247,0.15)] overflow-hidden">
-                <div className="p-6 md:p-8 border-b border-purple-900/30 flex justify-between items-center bg-dark-lighter shrink-0">
-                    <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center text-primary border border-primary/20 shadow-[0_0_20px_rgba(168,85,247,0.2)]">
-                            <Sparkles size={24} className="animate-pulse" />
-                        </div>
-                        <div>
-                            <h3 className="text-xl font-bold text-white">دستیار هوشمند درس</h3>
-                            <p className="text-xs text-primary font-medium mt-1">{viewingItem?.title}</p>
-                        </div>
+        <div className="fixed inset-0 z-50 flex flex-col bg-[#111016] overflow-hidden animate-in fade-in duration-200">
+            {/* Soft ambient top light glow */}
+            <div className="pointer-events-none fixed inset-0 overflow-hidden">
+                <div className="absolute -top-40 -right-24 w-[520px] h-[520px] rounded-full bg-purple-600/15 blur-[130px]" />
+                <div className="absolute -top-48 left-1/4 w-[420px] h-[360px] rounded-full bg-indigo-500/10 blur-[140px]" />
+            </div>
+
+            {/* Minimal Top Bar */}
+            <header className="relative z-20 h-16 px-5 md:px-8 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-primary/30 to-indigo-500/20 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+                        <Sparkles size={15} />
                     </div>
-                    <div className="flex items-center gap-3">
-                        <button onClick={onMinimize} className="w-12 h-12 rounded-full bg-dark-lightest flex items-center justify-center text-slate-400 hover:text-primary hover:bg-primary/20 transition-all">
-                            <Minimize size={24} />
-                        </button>
-                        <button onClick={onClose} className="w-12 h-12 rounded-full bg-dark-lightest flex items-center justify-center text-slate-400 hover:text-red-400 hover:bg-red-500/20 transition-all">
-                            <X size={24} />
-                        </button>
+                    <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-100 leading-tight">دستیار هوشمند بلو</h3>
+                        {viewingItem?.title && (
+                            <p className="text-[11px] text-slate-400 truncate max-w-[260px] sm:max-w-md">{viewingItem.title}</p>
+                        )}
                     </div>
                 </div>
+                <div className="flex items-center gap-2 shrink-0">
+                    <button
+                        onClick={onMinimize}
+                        title="کوچک کردن"
+                        className="w-9 h-9 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.06] flex items-center justify-center text-slate-400 hover:text-white transition-all"
+                    >
+                        <Minimize size={16} />
+                    </button>
+                    <button
+                        onClick={onClose}
+                        title="بستن"
+                        className="w-9 h-9 rounded-full bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.06] flex items-center justify-center text-slate-400 hover:text-rose-300 transition-all"
+                    >
+                        <X size={18} />
+                    </button>
+                </div>
+            </header>
 
-                <div className="flex-1 overflow-y-auto p-6 md:p-10 space-y-8 scroll-smooth" ref={scrollRef}>
-                    {messages.length === 0 && (
-                        <div className="h-full flex flex-col items-center justify-center text-center py-10">
-                            <p className="text-sm text-slate-400 mb-4">برای شروع یکی از گزینه‌های سریع را انتخاب کنید یا <span className="text-primary font-mono">@</span> بزنید:</p>
-                            <div className="flex flex-wrap justify-center gap-2 max-w-xl">
-                                {COACH_ACTIONS.map(act => {
+            {/* Main Scrollable Reading Canvas */}
+            <div className="relative z-10 flex-1 overflow-y-auto scroll-smooth" ref={scrollRef}>
+                <div className="max-w-3xl mx-auto px-4 md:px-6 min-h-full flex flex-col pb-10">
+                    {messages.length === 0 ? (
+                        <div className="flex-1 flex flex-col items-center justify-center text-center py-10">
+                            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-500/30 via-primary/25 to-indigo-500/25 border border-primary/35 flex items-center justify-center text-purple-200 shadow-[0_0_50px_rgba(168,85,247,0.35)] mb-6">
+                                <Sparkles size={30} />
+                            </div>
+                            <p className="text-xs font-medium text-slate-400 mb-2">به مربی هوشمند بلو خوش آمدید</p>
+                            <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight mb-9">
+                                چطور می‌توانم کمکتان کنم؟
+                            </h2>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-2xl">
+                                {featuredActions.map(act => {
                                     const IconComp = window.Icons[act.icon] || Sparkles;
                                     return (
                                         <button
                                             key={act.id}
                                             type="button"
                                             onClick={() => setSelectedAction(act)}
-                                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all hover:scale-105 ${act.accent}`}
+                                            className="group text-right p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.05] border border-white/[0.06] hover:border-primary/30 transition-all flex flex-col justify-between gap-4 min-h-[108px]"
                                         >
-                                            <IconComp size={13} />
-                                            <span>{act.label}</span>
+                                            <div>
+                                                <div className="text-xs font-bold text-slate-200 group-hover:text-white">{act.label}</div>
+                                                <div className="text-[11px] text-slate-500 mt-1 leading-relaxed">{act.shortDesc}</div>
+                                            </div>
+                                            <IconComp size={15} className="text-slate-500 group-hover:text-primary transition-colors" />
                                         </button>
                                     );
                                 })}
                             </div>
                         </div>
-                    )}
-                    {messages.map((msg, idx) => (
-                        <div key={idx} className="flex flex-col w-full">
-                            {msg.role === 'user' ? (
-                                <div className={`bg-dark-lightest/50 text-slate-100 px-8 py-5 rounded-[2rem] rounded-tr-sm max-w-[80%] border ${vColor.classes.border} shadow-lg ml-auto text-lg leading-relaxed whitespace-pre-wrap space-y-2.5`}>
-                                    {msg.images && msg.images.length > 0 && (
-                                        <div className="flex flex-wrap gap-2">
-                                            {msg.images.map((src, i) => (
-                                                <img key={i} src={src} alt="تصویر ارسالی" className="max-h-48 rounded-xl border border-white/10 object-cover" />
-                                            ))}
+                    ) : (
+                        <div className="py-6 space-y-7">
+                            {messages.map((msg, idx) => (
+                                <div key={idx} className="flex flex-col w-full">
+                                    {msg.role === 'user' ? (
+                                        <div className="bg-primary/15 border border-primary/25 text-slate-100 px-5 py-3.5 rounded-2xl rounded-tr-sm max-w-[82%] ml-auto text-[16px] leading-[1.85] whitespace-pre-wrap space-y-2.5">
+                                            {msg.images && msg.images.length > 0 && (
+                                                <div className="flex flex-wrap gap-2">
+                                                    {msg.images.map((src, i) => (
+                                                        <img key={i} src={src} alt="تصویر ارسالی" className="max-h-44 rounded-xl border border-primary/25 object-cover" />
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {msg.audio && msg.audio.length > 0 && (
+                                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/20 border border-primary/25 text-purple-200 text-xs font-medium">
+                                                    <MicIcon size={12} />
+                                                    <span>پیام صوتی پیوست شد</span>
+                                                </div>
+                                            )}
+                                            {msg.content && <div>{msg.content}</div>}
+                                        </div>
+                                    ) : (
+                                        <div className="w-full py-1">
+                                            <div
+                                                dangerouslySetInnerHTML={{ __html: marked.parse(msg.content || '...') }}
+                                                className={`prose prose-base prose-invert prose-purple max-w-none prose-p:text-slate-200 prose-p:my-2.5 prose-headings:text-white prose-li:text-slate-200 prose-a:text-primary text-[16px] md:text-[16.5px] leading-[1.95] ${isEnglish(msg.content) ? 'ltr-content' : ''}`}
+                                            />
                                         </div>
                                     )}
-                                    {msg.audio && msg.audio.length > 0 && (
-                                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/15 text-primary text-xs font-medium">
-                                            <MicIcon size={13} />
-                                            <span>پیام صوتی پیوست شد</span>
-                                        </div>
-                                    )}
-                                    {msg.content && <div>{msg.content}</div>}
                                 </div>
-                            ) : (
-                                <div className={`text-slate-200 w-full text-lg leading-relaxed py-4 pr-6 border-r-[3px] ${vColor.classes.border}`}>
-                                    <div dangerouslySetInnerHTML={{ __html: marked.parse(msg.content || '...') }} className={`prose prose-invert max-w-none prose-p:text-slate-300 ${isEnglish(msg.content) ? 'ltr-content' : ''}`} />
+                            ))}
+                            {isLoading && (
+                                <div className="flex items-center gap-2.5 py-2 text-slate-400">
+                                    <Loader2 size={16} className="text-primary animate-spin" />
+                                    <span className="animate-pulse text-xs">در حال فکر کردن...</span>
                                 </div>
                             )}
                         </div>
-                    ))}
-                    {isLoading && (
-                        <div className="flex items-center gap-4 pr-6 border-r-[3px] border-primary/40 py-4">
-                            <Loader2 size={28} className="text-primary animate-spin" />
-                            <span className="animate-pulse text-xl text-slate-400">در حال فکر کردن...</span>
-                        </div>
                     )}
                 </div>
+            </div>
 
-                <div className="p-5 md:p-7 bg-dark-lighter border-t border-purple-900/30 shrink-0">
-                    <div className="max-w-4xl mx-auto">
-                        <CoachInputBox
-                            input={input}
-                            setInput={setInput}
-                            selectedAction={selectedAction}
-                            setSelectedAction={setSelectedAction}
-                            attachedMedia={attachedMedia}
-                            setAttachedMedia={setAttachedMedia}
-                            isLoading={isLoading}
-                            onSend={onSend}
-                            vColor={vColor}
-                            size="large"
-                        />
-                    </div>
+            {/* Unified Floating Bottom Composer */}
+            <div className="relative z-20 shrink-0 bg-gradient-to-t from-[#111016] via-[#111016]/95 to-transparent pt-4 pb-5 px-4 md:px-6">
+                <div className="max-w-3xl mx-auto">
+                    <CoachInputBox
+                        input={input}
+                        setInput={setInput}
+                        selectedAction={selectedAction}
+                        setSelectedAction={setSelectedAction}
+                        attachedMedia={attachedMedia}
+                        setAttachedMedia={setAttachedMedia}
+                        isLoading={isLoading}
+                        onSend={onSend}
+                        vColor={vColor}
+                        size="large"
+                        enableActions={true}
+                        showGlow={true}
+                    />
                 </div>
             </div>
         </div>

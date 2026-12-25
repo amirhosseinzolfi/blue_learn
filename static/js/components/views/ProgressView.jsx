@@ -246,7 +246,7 @@ const ALL_WIDGETS = [
     { id: 'badges', label: 'نشان‌های افتخار', defaultCol: 'side' }
 ];
 
-function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, onSessionClick, visibleSeries, setVisibleSeries, chartPopup, setChartPopup, popupHovered, setPopupHovered, fetchStats, showToast }) {
+function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, onSessionClick, visibleSeries, setVisibleSeries, chartPopup, setChartPopup, popupHovered, setPopupHovered, fetchStats, showToast, onStartSuggestedCourse }) {
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isSyncing, setIsSyncing] = useState(false);
@@ -1095,24 +1095,101 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
             }
             case 'recommendations': {
                 const cp4 = stats.cognitive_profile || {};
-                const recs = cp4.recommended_topics || [];
+                const recs = (cp4.recommended_topics || []).map(raw => {
+                    if (raw && typeof raw === 'object') {
+                        const title = raw.title || raw.topic || '';
+                        const focus_areas = Array.isArray(raw.focus_areas) ? raw.focus_areas.slice(0, 3) : [];
+                        const areasClause = focus_areas.length ? ` شامل محورهای: ${focus_areas.join('، ')}.` : '';
+                        return {
+                            title,
+                            reason: raw.reason || 'دوره جامع پیشنهادی بر اساس کل مسیر یادگیری شما',
+                            level: raw.level || 'default',
+                            focus_areas,
+                            prompt: raw.prompt || `می‌خواهم یک دوره کامل، جامع و چندفصلی در مورد «${title}» یاد بگیرم.${areasClause} لطفاً بر اساس سطح، سابقه و هدف یادگیری من طراحی‌اش کن.`
+                        };
+                    }
+                    const title = String(raw || '').trim();
+                    return {
+                        title,
+                        reason: 'بر اساس پروفایل و پیشرفت یادگیری شما',
+                        level: 'default',
+                        prompt: `می‌خواهم یک دوره جامع و کاربردی در مورد «${title}» یاد بگیرم. لطفاً بر اساس سطح و هدف من طراحی‌اش کن.`
+                    };
+                }).filter(r => r.title);
+                const levelNames = { beginner: 'مقدماتی', intermediate: 'متوسط', expert: 'پیشرفته', high_expert: 'فوق تخصصی' };
+                const handleRefreshRecs = async () => {
+                    try {
+                        if (showToast) showToast('در حال به‌روزرسانی مسیر پیشنهادی...');
+                        await api.refreshRecommendations();
+                        if (fetchStats) await fetchStats();
+                        if (showToast) showToast('مسیر یادگیری پیشنهادی به‌روزرسانی شد!');
+                    } catch (err) {
+                        if (showToast) showToast('خطا در به‌روزرسانی پیشنهادات', 'error');
+                    }
+                };
                 return (
                     <div className="bg-dark-lighter border border-teal-500/20 rounded-[2.5rem] p-7 shadow-2xl relative overflow-hidden h-full">
-                        <h3 className="text-lg font-bold text-white mb-5 flex items-center gap-3">
-                            <Sparkles size={20} className="text-teal-400" /> مسیر یادگیری پیشنهادی
-                        </h3>
+                        <div className="flex items-center justify-between gap-2 mb-5">
+                            <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+                                <Sparkles size={19} className="text-teal-400" />
+                                <span>مسیر یادگیری پیشنهادی</span>
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={handleRefreshRecs}
+                                title="به‌روزرسانی هوشمند پیشنهادات"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-teal-500/15 border border-white/[0.06] hover:border-teal-500/30 text-[11px] font-bold text-slate-300 hover:text-teal-300 transition-all"
+                            >
+                                <RefreshCw size={12} />
+                                <span className="hidden sm:inline">بروزرسانی</span>
+                            </button>
+                        </div>
                         {recs.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center py-8 text-center opacity-50">
-                                <Sparkles size={36} className="mb-3 text-teal-400" />
-                                <p className="text-xs text-slate-400">پس از تحلیل مسیر یادگیری شما پیشنهادات نمایش داده می‌شود.</p>
+                            <div className="flex flex-col items-center justify-center py-8 text-center gap-3">
+                                <Sparkles size={32} className="text-teal-400/60" />
+                                <p className="text-xs text-slate-400 max-w-xs leading-relaxed">برای دریافت پیشنهاد دوره‌های متناسب با پروفایل و دپارتمان خود روی دکمه زیر بزنید.</p>
+                                <button
+                                    type="button"
+                                    onClick={handleRefreshRecs}
+                                    className="px-4 py-2 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-300 text-xs font-bold transition-all"
+                                >
+                                    تولید پیشنهادهای هوشمند
+                                </button>
                             </div>
                         ) : (
-                        <div className="space-y-2.5">
+                        <div className="space-y-2">
                             {recs.map((rec, idx) => (
-                                <div key={idx} className="flex items-center gap-3 bg-teal-500/5 border border-teal-500/10 p-3 rounded-2xl hover:bg-teal-500/10 transition-colors group">
-                                    <div className="w-6 h-6 rounded-full bg-teal-500/20 flex items-center justify-center flex-shrink-0 text-teal-400 text-[10px] font-black">{idx + 1}</div>
-                                    <p className="text-[12px] text-slate-200 group-hover:text-teal-300 transition-colors font-medium">{rec}</p>
-                                </div>
+                                <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => onStartSuggestedCourse && onStartSuggestedCourse(rec.prompt, rec.level)}
+                                    className="w-full text-right bg-white/[0.025] hover:bg-teal-500/[0.08] p-3.5 rounded-2xl transition-all group flex flex-col gap-1.5"
+                                >
+                                    <div className="flex items-start gap-2.5 min-w-0">
+                                        <div className="w-5 h-5 mt-0.5 rounded-md bg-teal-500/15 group-hover:bg-teal-500/25 flex items-center justify-center shrink-0 text-teal-400 text-[10px] font-black transition-colors">
+                                            {idx + 1}
+                                        </div>
+                                        <p className="text-[12.5px] text-slate-100 group-hover:text-teal-200 font-bold leading-snug line-clamp-2 flex-1 min-w-0 transition-colors">
+                                            {rec.title}
+                                        </p>
+                                    </div>
+                                    <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2 pr-7">
+                                        {rec.reason}
+                                    </p>
+                                    <div className="flex items-center justify-between gap-2 pt-1 pr-7">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            {levelNames[rec.level] && (
+                                                <span className="text-[10px] px-2 py-0.5 rounded-md bg-teal-500/10 text-teal-300/90 shrink-0">
+                                                    {levelNames[rec.level]}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-teal-400/85 group-hover:text-teal-300 transition-colors shrink-0">
+                                            <Sparkles size={11} />
+                                            <span>ساخت دوره</span>
+                                        </span>
+                                    </div>
+                                </button>
                             ))}
                         </div>
                         )}
@@ -1294,7 +1371,7 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
             </div>
 
             {/* Stat cards */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 {statOrder.map((statIndex, i) => {
                     const stat = statCards[statIndex];
                     if (!stat) return null;
@@ -1308,20 +1385,20 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
                             }}
                             onDragOver={(e) => e.preventDefault()}
                             onDrop={(e) => handleStatDrop(e, i)}
-                            className="bg-dark-lighter border border-white/[0.05] p-5 rounded-3xl shadow-lg relative overflow-hidden group hover:bg-dark-lightest transition-colors cursor-grab active:cursor-grabbing"
+                            className="bg-dark-lighter border border-white/[0.05] px-4 py-3.5 rounded-2xl shadow-lg relative overflow-hidden group hover:bg-dark-lightest transition-colors cursor-grab active:cursor-grabbing"
                         >
-                            <div className="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity z-20 text-white/40 hover:text-white bg-black/20 rounded-md p-1" title="برای جابجایی بکشید">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
+                            <div className="absolute top-1.5 left-1.5 opacity-0 group-hover:opacity-100 transition-opacity z-20 text-white/40 hover:text-white bg-black/20 rounded-md p-0.5" title="برای جابجایی بکشید">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
                             </div>
-                            <div className={`absolute -right-4 -top-4 w-20 h-20 ${stat.glow} rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700`} />
-                            <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center gap-4 pointer-events-none">
-                                <div className={`w-12 h-12 shrink-0 rounded-2xl ${stat.classes} border flex items-center justify-center`}>
-                                    <stat.icon size={20} />
+                            <div className={`absolute -right-4 -top-4 w-16 h-16 ${stat.glow} rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700`} />
+                            <div className="relative z-10 flex flex-col gap-2 pointer-events-none">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <div className={`w-7 h-7 shrink-0 rounded-lg ${stat.classes} border flex items-center justify-center`}>
+                                        <stat.icon size={14} />
+                                    </div>
+                                    <p className="text-slate-400 text-[11px] font-medium truncate">{stat.label}</p>
                                 </div>
-                                <div>
-                                    <p className="text-slate-400 text-xs font-medium mb-1">{stat.label}</p>
-                                    <p className="text-lg font-bold text-white tracking-tight">{stat.value}</p>
-                                </div>
+                                <p className="text-[15px] font-extrabold text-white tracking-tight truncate">{stat.value}</p>
                             </div>
                         </div>
                     );

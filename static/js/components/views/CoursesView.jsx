@@ -571,29 +571,29 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
                             {coachMessages.map((msg, idx) => (
                                 <div key={idx} className="flex flex-col w-full">
                                     {msg.role === 'user' ? (
-                                        <div className="bg-primary/20 text-slate-100 px-4 py-3 rounded-2xl rounded-tr-sm max-w-[90%] border border-primary/20 shadow-sm ml-auto text-sm leading-relaxed whitespace-pre-wrap space-y-2">
+                                        <div className="bg-primary/15 border border-primary/25 text-slate-100 px-3.5 py-2.5 rounded-2xl rounded-tr-sm max-w-[92%] ml-auto text-[13px] leading-relaxed whitespace-pre-wrap space-y-2">
                                             {msg.images && msg.images.length > 0 && (
                                                 <div className="flex flex-wrap gap-1.5">
                                                     {msg.images.map((src, i) => (
-                                                        <img key={i} src={src} alt="تصویر ارسالی" className="max-h-36 rounded-xl border border-white/10 object-cover" />
+                                                        <img key={i} src={src} alt="تصویر ارسالی" className="max-h-36 rounded-xl border border-primary/25 object-cover" />
                                                     ))}
                                                 </div>
                                             )}
                                             {msg.audio && msg.audio.length > 0 && (
-                                                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-primary/15 text-primary text-[11px] font-medium">
+                                                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-primary/20 border border-primary/25 text-purple-200 text-[11px] font-medium">
                                                     <span>🎤 پیام صوتی پیوست شد</span>
                                                 </div>
                                             )}
                                             {msg.content && <div>{msg.content}</div>}
                                         </div>
                                     ) : (
-                                        <div className="text-slate-200 w-full text-sm leading-relaxed py-1 pr-3 border-r-2 border-primary/40">
-                                            <div dangerouslySetInnerHTML={{ __html: marked.parse(msg.content || '...') }} className={`prose prose-sm prose-invert prose-p:my-1 prose-a:text-primary prose-strong:text-white max-w-none ${isEnglish(msg.content) ? 'ltr-content' : ''}`} />
+                                        <div className="text-slate-200 w-full text-[13px] leading-relaxed py-1">
+                                            <div dangerouslySetInnerHTML={{ __html: marked.parse(msg.content || '...') }} className={`prose prose-sm prose-invert prose-purple prose-p:my-1 prose-a:text-primary prose-strong:text-white max-w-none ${isEnglish(msg.content) ? 'ltr-content' : ''}`} />
                                         </div>
                                     )}
                                 </div>
                             ))}
-                            {isCoachLoading && <div className={`flex items-center gap-2 pr-3 border-r-2 ${vColor.classes.border} py-2`}><Loader2 size={14} className={`${vColor.classes.text} animate-spin`} /><span className="animate-pulse text-xs text-slate-400">در حال فکر کردن...</span></div>}
+                            {isCoachLoading && <div className="flex items-center gap-2 py-2"><Loader2 size={14} className="text-primary animate-spin" /><span className="animate-pulse text-xs text-slate-400">در حال فکر کردن...</span></div>}
                         </div>
                         <div className="mt-2">
                             <CoachInputBox
