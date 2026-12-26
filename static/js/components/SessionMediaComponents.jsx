@@ -267,7 +267,7 @@ function SessionMediaModal({ item, isPublished, onClose, onMediaAdded }) {
                                     <div className="space-y-1.5">
                                         <Video size={26} className="mx-auto text-primary opacity-80" />
                                         <p className="text-xs font-bold text-white">برای انتخاب تصویر یا ویدیو کلیک کنید</p>
-                                        <p className="text-[10px] text-slate-400">تصویر تا ۱۵ مگابایت (JPG, PNG, WEBP, GIF) · ویدیو تا ۲۰۰ مگابایت (MP4, WEBM)</p>
+                                        <p className="text-[10px] text-slate-400">تصویر تا ۱۵ مگابایت (JPG, PNG, WEBP, GIF) · ویدیو تا ۵۰۰ مگابایت (MP4, WEBM)</p>
                                     </div>
                                 )}
                             </div>

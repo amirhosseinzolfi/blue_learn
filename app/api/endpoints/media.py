@@ -24,7 +24,7 @@ MEDIA_URL_PREFIX = "/assets/uploads/session_media/"
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".ogg", ".mov"}
 MAX_IMAGE_BYTES = 15 * 1024 * 1024    # 15 MB
-MAX_VIDEO_BYTES = 200 * 1024 * 1024   # 200 MB
+MAX_VIDEO_BYTES = 500 * 1024 * 1024   # 500 MB
 CHUNK_READ_SIZE = 1024 * 1024         # 1 MB chunked streaming writes
 
 
