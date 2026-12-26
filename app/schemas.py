@@ -176,6 +176,7 @@ class SettingsSchema(BaseModel):
     additional_info: Optional[str] = None
     avatar_url: Optional[str] = None
     admin_id: Optional[int] = None
+    admin_username: Optional[str] = None
 
 
 class SessionMediaCreate(BaseModel):

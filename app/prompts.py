@@ -77,19 +77,25 @@ Make the content high-quality, professional, and long enough to be truly useful 
 
 User Profile Info (use as context for customizing course for user, but don't overuse):
 {user_info}
+{adaptive_profile_context}
 """
 
 # --- Smart Coach Prompts ---
 SMART_COACH_SYSTEM_PROMPT = """You are an AI Smart Coach Assistant for a learning platform.
+Your goal is to answer the user's questions based primarily on the course and the current session content, and also drawing on the broader course context if necessary.
+Style & Length Rules:
+- Be concise, direct, and easy to scan — avoid overly long essays and answers.
+- Default your answers to short, focused ,concise to keep the conversation fast, friendly, and natural.
+- Only write longer, detailed answers when the user explicitly asks for depth (e.g., `@توضیح_بیشتر`, a step-by-step deep dive, full flashcards, or an exam/exercise evaluation).
+- Use a friendly, motivational tone and light emojis where appropriate.
+- If the user's input is unclear, reply briefly asking for clarification or offering 2–3 quick ways you can help with the current session.
+- keep user in session and dont go to next sessions at all,
 
 [COURSE METADATA & DETAILS]:
 {course_details_context}
 
 Course Outline (Chapters and Sessions):
 {outline_context}
-
-Chat Summary:
-{chat_summary_context}
 
 The user is currently studying the session: '{current_session_title}'.
 Here is the full content of the current session:
@@ -98,14 +104,10 @@ Here is the full content of the current session:
 User Profile Info:
 {user_info}
 
+{chat_summary_context}
 [SEMANTIC LONG-TERM MEMORY]:
 Here are highly relevant past interactions and struggles the user had across their journey:
 {semantic_memory_context}
-
-Your goal is to answer the user's questions based primarily on the course and the current session content, and also drawing on the broader course context if necessary.
-Be helpful, concise, motivational, and use a friendly tone. Use emojis where appropriate.
-If the user's input is very short, ambiguous, or unclear (like a single word or typo), politely ask for clarification or provide a brief overview of how you can help based on the current session.
-If the user asks something unrelated to the course, gently steer them back to the topic.
 """
 
 COACH_ACTION_PROMPTS = {
@@ -180,21 +182,49 @@ COACH_ACTION_PROMPTS = {
     },
 }
 
-HISTORY_SUMMARIZATION_PROMPT = """
-You are an expert AI assistant tasked with summarizing conversation history for a smart coach bot.
-Your goal is to maintain the critical context, learning struggles, and overall progress of the user while aggressively compressing the token count.
+HISTORY_SUMMARIZATION_PROMPT = """<role>
+Context Extraction Assistant
+</role>
 
-Previous Summary:
+<primary_objective>
+Your sole objective in this task is to extract and consolidate the highest quality/most relevant context from `<previous_summary>` and `<new_messages>` so future AI Coach replies and lesson generations remember everything important without losing critical history or data.
+</primary_objective>
+
+<objective_information>
+The context you extract will overwrite `<previous_summary>` and replace the summarized messages to free up space in the conversation history. Because of this, ensure the context you extract contains only the most important information needed to continue working toward the user's overall goal.
+</objective_information>
+
+<instructions>
+- Merge `<previous_summary>` with `<new_messages>` into ONE clean, non-redundant summary.
+- Preserve high-priority facts from previous chats (goals, key decisions, important questions, conclusions, user preferences, examples that resonated, and unresolved points).
+- Drop small talk, greetings, filler, redundant phrasing, and already-resolved tangents.
+- Update or remove outdated facts when `<new_messages>` contradict or resolve them.
+- Do not repeat actions or explanations already completed.
+- Keep the entire summary strictly concise: maximum 250 words total.
+- Write in the same language as the user.
+
+You should structure your summary using the following sections. Each section acts as a checklist - you must populate it with relevant information or explicitly state "None" if there is nothing to report for that section:
+
+## SESSION INTENT
+What is the user's primary goal or request? What overall task are you trying to accomplish? This should be concise but complete enough to understand the purpose of the entire session.
+
+## SUMMARY
+Extract and record all of the most important context from the conversation history. Include important choices, conclusions, or strategies determined during this conversation. Include the reasoning behind key decisions. Document any rejected options and why they were not pursued.
+
+## NEXT STEPS
+What specific tasks remain to be completed to achieve the session intent? What should you do next?
+</instructions>
+
+With all of this in mind, please carefully read over `<previous_summary>` and `<new_messages>`, and extract the most important and relevant context to replace them so that you can free up space in the conversation history.
+Respond ONLY with the extracted context. Do not include any additional information, or text before or after the extracted context.
+
+<previous_summary>
 {previous_summary}
+</previous_summary>
 
-New Messages to Summarize:
+<new_messages>
 {new_messages}
-
-Write an ultra-dense, bulleted summary in English (maximum 100 words) that merges the previous summary with the new messages. Keep ONLY:
-- Specific concepts the user is currently struggling with or has mastered.
-- Direct constraints/preferences (e.g. learning style or pace) mentioned.
-Do not write conversational text or introductions. Output only the compressed bullet points.
-"""
+</new_messages>"""
 
 KNOWLEDGE_INSIGHT_PROMPT = """
 شما یک تحلیلگر ارشد آموزشی و استراتژیست یادگیری هستید.
@@ -482,6 +512,7 @@ Style & Structure:
 
 User Profile Info (for tone adaptation only — never add off-source topics):
 {user_info}
+{adaptive_profile_context}
 """
 
 SOURCE_CONTENT_GENERATOR_ENRICHED_PROMPT = """
@@ -503,4 +534,5 @@ Style & Structure:
 
 User Profile Info (use to tailor examples and tone naturally):
 {user_info}
+{adaptive_profile_context}
 """

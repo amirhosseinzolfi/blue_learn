@@ -9,7 +9,7 @@ from app.logger import logger
 from app.schemas import StudyTimeUpdate
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
-from app.services.settings_service import resolve_user_ai_config
+from app.services.settings_service import resolve_user_ai_config, get_cognitive_summaries
 from app.services.source_ingestion_service import build_source_context_for_item
 from app.services.quiz_gate_service import ensure_item_unlocked, get_course_quiz_gate_map
 from app.api.endpoints.auth import get_current_user, require_amir_user
@@ -191,6 +191,7 @@ def generate_specific_micro(
         item_kc = []
 
     source_context = build_source_context_for_item(db, item)
+    cognitive_summaries = get_cognitive_summaries(db, current_user.id)
 
     content = agent_service.get_content(
         subject=course.title,
@@ -209,6 +210,9 @@ def generate_specific_micro(
         session_key_concepts=item_kc,
         source_context=source_context,
         source_mode=course.source_mode or "ai",
+        learning_style_summary=cognitive_summaries["learning_style_summary"],
+        personality_summary=cognitive_summaries["personality_summary"],
+        coach_chat_summary=course.chat_summary,
         api_key=user_api_key,
         content_model=user_content_model
     )

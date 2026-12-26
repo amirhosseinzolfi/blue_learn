@@ -147,6 +147,9 @@ def get_content(
     session_key_concepts: Optional[List[str]] = None,
     source_context: Optional[str] = None,
     source_mode: Optional[str] = "ai",
+    learning_style_summary: Optional[str] = None,
+    personality_summary: Optional[str] = None,
+    coach_chat_summary: Optional[str] = None,
     api_key: Optional[str] = None,
     content_model: Optional[str] = None
 ) -> str:
@@ -154,6 +157,7 @@ def get_content(
     Writes comprehensive, rich Markdown text for an individual syllabus session.
     When `source_context` is provided, grounds the generated lesson in the user's own source material
     according to `source_mode` ("strict_source" or "enriched_source").
+    All personal/cognitive/coach context is injected ONLY into the system prompt.
     """
     # 1. Build compact outline: chapter titles + session titles only (no per-session details)
     detailed_outline_str = ""
@@ -222,13 +226,35 @@ Course Outline (titles only for context):
         selected_system_prompt = prompts.CONTENT_GENERATOR_PROMPT
         source_material_block = ""
 
+    # Build adaptive cognitive + coach summary block (system prompt only)
+    adaptive_parts = []
+    if learning_style_summary and learning_style_summary.strip():
+        adaptive_parts.append(f"- Learning Style Summary: {learning_style_summary.strip()}")
+    if personality_summary and personality_summary.strip():
+        adaptive_parts.append(f"- Learner Personality Summary: {personality_summary.strip()}")
+    if coach_chat_summary and coach_chat_summary.strip():
+        adaptive_parts.append(f"- AI Coach Conversation Summary: {coach_chat_summary.strip()}")
+
+    adaptive_profile_context = ""
+    if adaptive_parts:
+        adaptive_profile_context = (
+            "\nCognitive Profile & Coach Context (adapt explanations, tone, and examples naturally — do not quote this block directly):\n"
+            + "\n".join(adaptive_parts)
+        )
+
+    rendered_system_prompt = selected_system_prompt.format(
+        user_info=user_info or "Not provided",
+        adaptive_profile_context=adaptive_profile_context,
+    )
+
     prompt_template = ChatPromptTemplate.from_messages([
-        ("system", selected_system_prompt),
+        SystemMessage(content=rendered_system_prompt),
         ("human", user_prompt_template),
     ])
-    
-    chain = prompt_template | get_content_llm(api_key, content_model)
-    
+
+    llm = get_content_llm(api_key, content_model)
+    chain = prompt_template | llm
+
     invoke_args = {
         "item_title": item_title,
         "session_description": session_description or "Not provided",
@@ -238,19 +264,15 @@ Course Outline (titles only for context):
         "course_desc": course_description,
         "outline_context": detailed_outline_str,
         "source_material_block": source_material_block,
-        "user_info": user_info or "Not provided"
     }
-    
+
     result = chain.invoke(invoke_args)
     content = result.content
-    
+
     # Handle list part format edge cases returned by the model
     if isinstance(content, list):
         content = "".join([c["text"] if isinstance(c, dict) and "text" in c else str(c) for c in content])
 
-    rendered_system_prompt = selected_system_prompt.format(
-        user_info=user_info or "Not provided"
-    )
     rendered_user_prompt = user_prompt_template.format(**invoke_args)
     variables_block = (
         f"[TEMPLATE VARIABLES]\n"
@@ -260,14 +282,13 @@ Course Outline (titles only for context):
         f"  course_goal      : {course_goal or 'Not specified'}\n"
         f"  target_user      : {target_user or 'Not specified'}\n"
         f"  course_desc      : {course_description or 'Not provided'}\n"
-        f"  user_info        : {user_info or 'Not provided'}\n"
         f"  learning_outcomes: {learning_outcomes or []}\n"
         f"  prerequisites    : {prerequisites or []}\n"
         f"\n[RENDERED USER PROMPT]\n{rendered_user_prompt}"
     )
     logger.log_ai_call(
         step_name="Lesson Content Generation",
-        model_name=_get_model_name(get_content_llm(api_key, content_model)),
+        model_name=_get_model_name(llm),
         system_prompt=rendered_system_prompt,
         user_input=variables_block,
         result=content
@@ -302,7 +323,13 @@ def generate_history_summary(messages: List[dict], current_summary: str = None, 
     summary_content = res.content
     if isinstance(summary_content, list):
         summary_content = "".join([c["text"] if isinstance(c, dict) and "text" in c else str(c) for c in summary_content])
-    
+    summary_content = (summary_content or "").strip()
+
+    # Safety ceiling so rolling summaries never grow unbounded across long chats
+    max_summary_chars = 2200
+    if len(summary_content) > max_summary_chars:
+        summary_content = summary_content[:max_summary_chars].rsplit("\n", 1)[0].strip()
+
     logger.log_ai_call(
         step_name="Background History Summarization",
         model_name=_get_model_name(llm),
@@ -310,8 +337,8 @@ def generate_history_summary(messages: List[dict], current_summary: str = None, 
         user_input=f"Previous Summary:\n{current_summary or 'None'}\n\nNew Lines:\n{chat_history_str}",
         result=summary_content
     )
-    
-    return summary_content.strip()
+
+    return summary_content
 
 def parse_data_url(data_url: str):
     """
@@ -1069,10 +1096,34 @@ def chat_coach_stream(
     # Apply standard sliding-window memory slicing (last 10 turns)
     if len(langchain_history) > 10:
         langchain_history = langchain_history[-10:]
-        
+
     # Ensure starting with a UserMessage for Gemini requirements
     while langchain_history and langchain_history[0].type == "ai":
         langchain_history = langchain_history[1:]
+
+    # Strategy 2: Keep last 4 messages (2 full turns) intact; compress older AI replies to save tokens
+    keep_full_tail = 4
+    old_ai_char_limit = 500
+    if len(langchain_history) > keep_full_tail:
+        cutoff = len(langchain_history) - keep_full_tail
+        for idx in range(cutoff):
+            msg_obj = langchain_history[idx]
+            if msg_obj.type == "ai":
+                raw_text = str(msg_obj.content or "")
+                if len(raw_text) > old_ai_char_limit:
+                    snippet = raw_text[:old_ai_char_limit]
+                    cut = max(snippet.rfind("\n"), snippet.rfind(" "))
+                    if cut > old_ai_char_limit // 2:
+                        snippet = snippet[:cut]
+                    langchain_history[idx] = AIMessage(
+                        content=f"{snippet.rstrip()}\n[... خلاصه شد برای بهینه‌سازی توکن ...]"
+                    )
+
+    # Rebuild logged conversation from the actual window sent to the LLM
+    full_conversation_log = "".join(
+        f"\n[{'USER' if m.type == 'human' else 'ASSISTANT'}]: {m.content}\n"
+        for m in langchain_history
+    )
 
     # Inject action instructions into the exact final user prompt (NOT the system prompt)
     if langchain_history and langchain_history[-1].type == "human":

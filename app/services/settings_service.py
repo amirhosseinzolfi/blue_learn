@@ -73,6 +73,7 @@ def resolve_user_ai_config(db: Session, user_id: int) -> Dict[str, Any]:
     """
     defaults = get_default_settings()
     us = db.query(models.UserSettings).filter(models.UserSettings.user_id == user_id).first()
+    user_profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == user_id).first()
     env_key = get_env_api_key()
 
     user_main_key = _clean(us.gemini_api_key) if us else ""
@@ -87,14 +88,24 @@ def resolve_user_ai_config(db: Session, user_id: int) -> Dict[str, Any]:
     image_model = (_clean(us.image_model) if us else "") or defaults["image_model"]
 
     user_info = ""
-    if us:
+    if us or user_profile:
+        name = (us.name if us and us.name else (user_profile.name if user_profile else "")) or "N/A"
+        age = (us.age if us and us.age else (user_profile.age if user_profile else "")) or "N/A"
+        department = (us.department if us and us.department else (user_profile.department if user_profile else "")) or "N/A"
+        education = (us.education if us and us.education else (user_profile.education_level if user_profile else "")) or "N/A"
+        experience = (us.background_experience if us and us.background_experience else (user_profile.background_experience if user_profile else "")) or "N/A"
+        interests = (user_profile.interests if user_profile and user_profile.interests else "") or "N/A"
+        primary_goals = (user_profile.primary_goals if user_profile and user_profile.primary_goals else "") or "N/A"
+        additional_info = (us.additional_info if us and us.additional_info else (user_profile.additional_info if user_profile else "")) or "N/A"
         user_info = (
-            f"Name: {us.name or 'N/A'}\n"
-            f"Age: {us.age or 'N/A'}\n"
-            f"Department: {us.department or 'N/A'}\n"
-            f"Education: {us.education or 'N/A'}\n"
-            f"Experience: {us.background_experience or 'N/A'}\n"
-            f"Additional Info: {us.additional_info or 'N/A'}"
+            f"Name: {name}\n"
+            f"Age: {age}\n"
+            f"Department: {department}\n"
+            f"Education: {education}\n"
+            f"Experience: {experience}\n"
+            f"Interests: {interests}\n"
+            f"Learning Goals: {primary_goals}\n"
+            f"Additional Info: {additional_info}"
         )
 
     return {
@@ -223,3 +234,15 @@ def build_learner_personalization_context(
         parts.append(quiz_line)
 
     return "\n".join(parts)
+
+
+def get_cognitive_summaries(db: Session, user_id: int) -> Dict[str, str]:
+    """Returns compact narrative summaries from the user's CognitiveProfile for session personalization."""
+    user_profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == user_id).first()
+    if not user_profile or not user_profile.cognitive_profile:
+        return {"learning_style_summary": "", "personality_summary": ""}
+    cp = user_profile.cognitive_profile
+    return {
+        "learning_style_summary": (cp.learning_style_summary or "").strip(),
+        "personality_summary": (cp.personality_summary or "").strip(),
+    }

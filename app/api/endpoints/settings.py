@@ -23,17 +23,13 @@ def _serialize_settings(us: models.UserSettings, is_amir: bool = False, profile:
 
     active_source = "user" if user_api_key else ("env" if env_key else "none")
 
-    available_orgs = []
-    if db is not None:
-        admins = db.query(models.User).filter(models.User.role == "admin").order_by(models.User.id.asc()).all()
-        available_orgs = [
-            {
-                "id": a.id,
-                "name": (a.organization_name or a.username).strip(),
-                "username": a.username,
-            }
-            for a in admins
-        ]
+    admin_username = ""
+    organization_name = ""
+    if db is not None and user is not None and user.admin_id:
+        linked_admin = db.query(models.User).filter(models.User.id == user.admin_id).first()
+        if linked_admin:
+            admin_username = linked_admin.username or ""
+            organization_name = (linked_admin.organization_name or linked_admin.username or "").strip()
 
     return {
         "google_api_key":        user_api_key if is_amir else "",
@@ -53,7 +49,8 @@ def _serialize_settings(us: models.UserSettings, is_amir: bool = False, profile:
         "additional_info":       us.additional_info or "",
         "avatar_url":            (profile.avatar_url if profile else "") or "",
         "admin_id":              user.admin_id if user is not None else None,
-        "available_organizations": available_orgs,
+        "admin_username":        admin_username,
+        "organization_name":     organization_name,
         # Metadata for UI status badges & model dropdowns
         "has_user_api_key":      bool(user_api_key) if is_amir else False,
         "has_env_api_key":       bool(env_key),
@@ -168,7 +165,19 @@ def update_settings(
     if settings_data.additional_info is not None:
         us.additional_info = settings_data.additional_info
         user_profile.additional_info = settings_data.additional_info
-    if settings_data.admin_id is not None:
+    if settings_data.admin_username is not None:
+        code = settings_data.admin_username.strip()
+        if not code:
+            current_user.admin_id = None
+        else:
+            target_admin = db.query(models.User).filter(
+                models.User.username == code,
+                models.User.role == "admin",
+            ).first()
+            if not target_admin:
+                raise HTTPException(status_code=400, detail="شناسه سازمان/ادمین وارد شده یافت نشد")
+            current_user.admin_id = target_admin.id
+    elif settings_data.admin_id is not None:
         if settings_data.admin_id <= 0:
             current_user.admin_id = None
         else:

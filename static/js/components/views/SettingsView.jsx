@@ -64,7 +64,6 @@ function SettingsView({ settings, setSettings, settingsMeta, onSave, saved, savi
 
     const defaults = (settingsMeta && settingsMeta.defaults) || FALLBACK_DEFAULT_MODELS;
     const availableModels = (settingsMeta && settingsMeta.available_models) || FALLBACK_AVAILABLE_MODELS;
-    const availableOrgs = (settingsMeta && Array.isArray(settingsMeta.available_organizations)) ? settingsMeta.available_organizations : [];
     const textModels = availableModels.text || FALLBACK_AVAILABLE_MODELS.text;
     const imageModels = availableModels.image || FALLBACK_AVAILABLE_MODELS.image;
 
@@ -363,22 +362,25 @@ function SettingsView({ settings, setSettings, settingsMeta, onSave, saved, savi
                                         {renderTextInput('age', 'سن', 'number', 'مثال: ۲۵')}
                                         {renderTextInput('education', 'شغل یا رشته تحصیلی', 'text', 'مثال: مهندس نرم‌افزار')}
                                         <div className="space-y-1.5">
-                                            <label className="block text-[12.5px] font-semibold text-slate-200">شرکت / سازمان</label>
-                                            <select
-                                                value={settings.admin_id || 0}
-                                                onChange={(e) => setSettings(s => ({ ...s, admin_id: Number(e.target.value) || 0 }))}
-                                                className={`${inputBase} cursor-pointer`}
-                                                dir="rtl"
-                                            >
-                                                <option value={0} className="bg-[#1a1825] text-slate-300">
-                                                    مستقل (بدون سازمان)
-                                                </option>
-                                                {availableOrgs.map(org => (
-                                                    <option key={org.id} value={org.id} className="bg-[#1a1825] text-slate-100">
-                                                        {org.name}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                            <label className="block text-[12.5px] font-semibold text-slate-200 flex items-center justify-between gap-2">
+                                                <span>شناسه سازمان / مدرس</span>
+                                                {settings.organization_name && (
+                                                    <span className="text-[10.5px] font-medium text-emerald-400">
+                                                        متصل به: {settings.organization_name}
+                                                    </span>
+                                                )}
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={settings.admin_username || ''}
+                                                placeholder="نام کاربری ادمین سازمان (اختیاری)"
+                                                onChange={(e) => setSettings(s => ({ ...s, admin_username: e.target.value, organization_name: '' }))}
+                                                className={inputBase}
+                                                dir="ltr"
+                                            />
+                                            <p className="text-[11px] text-slate-500 leading-relaxed">
+                                                برای اتصال به پنل سازمان، شناسه (نام کاربری ادمین) را وارد کنید یا برای حالت مستقل خالی بگذارید.
+                                            </p>
                                         </div>
                                     </div>
 

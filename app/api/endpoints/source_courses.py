@@ -10,7 +10,7 @@ from app import models, database
 from app.logger import logger
 from app.schemas import CourseOut, SourceCourseConfirmRequest
 from app.services import agent_service
-from app.services.settings_service import resolve_user_ai_config
+from app.services.settings_service import resolve_user_ai_config, get_cognitive_summaries
 from app.services.source_ingestion_service import (
     MAX_FILES_PER_REQUEST,
     MAX_TOTAL_CHARS,
@@ -421,6 +421,7 @@ def generate_all_course_sessions(
         raise HTTPException(status_code=404, detail="دوره مورد نظر یافت نشد.")
 
     ai_cfg = resolve_user_ai_config(db, current_user.id)
+    cognitive_summaries = get_cognitive_summaries(db, current_user.id)
     ordered_items = sorted(course.items, key=lambda x: x.order)
     pending_ids = [item.id for item in ordered_items if not (item.content and item.content.strip())]
     already_done = len(ordered_items) - len(pending_ids)
@@ -521,6 +522,9 @@ def generate_all_course_sessions(
                         session_key_concepts=item_kc,
                         source_context=source_context,
                         source_mode=c_db.source_mode or "ai",
+                        learning_style_summary=cognitive_summaries["learning_style_summary"],
+                        personality_summary=cognitive_summaries["personality_summary"],
+                        coach_chat_summary=c_db.chat_summary,
                         api_key=ai_cfg["api_key"],
                         content_model=ai_cfg["content_model"],
                     )

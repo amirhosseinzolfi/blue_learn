@@ -156,7 +156,9 @@ function App() {
             interests:             d.interests || '',
             additional_info:       d.additional_info || '',
             avatar_url:            d.avatar_url || '',
-            admin_id:              d.admin_id || 0
+            admin_id:              d.admin_id || 0,
+            admin_username:        d.admin_username || '',
+            organization_name:     d.organization_name || ''
         });
         setSettingsMeta({
             has_user_api_key:      Boolean(d.has_user_api_key),
@@ -164,7 +166,6 @@ function App() {
             active_api_key_source: d.active_api_key_source || (d.google_api_key ? 'user' : (d.has_env_api_key ? 'env' : 'none')),
             defaults:              d.defaults || null,
             available_models:      d.available_models || null,
-            available_organizations: Array.isArray(d.available_organizations) ? d.available_organizations : [],
         });
         const autoGen = d.auto_generate_covers !== undefined ? d.auto_generate_covers : false;
         setAutoGenerateSessionCovers(autoGen);
@@ -865,6 +866,7 @@ function App() {
                     department: settings.department,
                     background_experience: settings.background_experience,
                     additional_info: settings.additional_info,
+                    admin_username: settings.admin_username || '',
                 };
             const res = await api.saveSettings(payload);
             if (res && res.settings) {
