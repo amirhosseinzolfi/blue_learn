@@ -454,7 +454,7 @@ def run_migrations():
 
             # Seed default admin accounts if not exist
             seeded_admins = [
-                ("admin", "admin", "سازمان بلو لرن"),
+                ("admin", "admin", "سازمان کرانسا"),
                 ("karansa", "karansaAI", "کرانسا"),
             ]
             for a_user, a_pass, a_org in seeded_admins:

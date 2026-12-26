@@ -114,7 +114,7 @@ function GlobalCourseCard({ course, onOpen, onEnroll, enrollingId, adminMode = f
                     <div className={`w-7 h-7 shrink-0 rounded-full ${c.classes.bgLight} border ${c.classes.border} flex items-center justify-center`}>
                         <Users size={13} className={c.classes.text} />
                     </div>
-                    <span className="text-xs text-slate-400 font-medium truncate">{course.author_name || 'کاربر بلو'}</span>
+                    <span className="text-xs text-slate-400 font-medium truncate">{course.author_name || 'کاربر کرانسا'}</span>
                 </div>
 
                 {/* Action */}
@@ -405,7 +405,7 @@ function GlobalCoursesView({
                             </div>
                             <div>
                                 <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight">دوره‌های عمومی</h2>
-                                <p className="text-xs text-slate-400 mt-1">دوره‌های ساخته‌شده توسط کاربران بلو لرن — کاوش و ثبت‌نام کنید</p>
+                                <p className="text-xs text-slate-400 mt-1">دوره‌های ساخته‌شده توسط کاربران کرانسا — کاوش و ثبت‌نام کنید</p>
                             </div>
                         </div>
                         <button onClick={onBack} className="flex items-center gap-2 text-slate-400 hover:text-white text-sm font-bold bg-dark-lightest/50 px-4 py-2.5 rounded-xl border border-purple-900/20 hover:bg-dark-lightest transition-all group/back">
@@ -593,7 +593,7 @@ function GlobalCourseDetail({ course, loading, onBack, onEnroll, onRate, onOpenC
                         </div>
                         <div className="flex flex-col">
                             <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">ساخته‌شده توسط</span>
-                            <span className={`text-sm font-bold text-white ${isEnglish(course.author_name) ? 'ltr-content' : ''}`}>{course.author_name || 'کاربر بلو'}</span>
+                            <span className={`text-sm font-bold text-white ${isEnglish(course.author_name) ? 'ltr-content' : ''}`}>{course.author_name || 'کاربر کرانسا'}</span>
                         </div>
                     </div>
 

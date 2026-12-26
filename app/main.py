@@ -24,7 +24,7 @@ Base.metadata.create_all(bind=engine)
 
 # Create core FastAPI application instance
 app = FastAPI(
-    title="Blue Learn API",
+    title="Karansa Smart Learning API",
     description="Modularized, standard, and highly structured dynamic learning backend.",
     version="2.0.0"
 )

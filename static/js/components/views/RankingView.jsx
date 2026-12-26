@@ -72,7 +72,7 @@ function RankingView({ showToast }) {
                             <p className="text-xs text-slate-400 mt-0.5">
                                 {effectiveScope === 'organization'
                                     ? `رقابت میان اعضای «${organization_name}» (${total_participants} نفر)`
-                                    : `رتبه‌بندی سراسری کاربران بلو لرن (${total_participants} نفر)`}
+                                    : `رتبه‌بندی سراسری کاربران کرانسا (${total_participants} نفر)`}
                             </p>
                         </div>
                     </div>
@@ -215,7 +215,7 @@ function RankingView({ showToast }) {
                     <div className="flex items-center justify-between mb-4">
                         <h3 className="text-sm font-bold text-white flex items-center gap-2">
                             <Sparkles size={16} className="text-primary" />
-                            <span>سیستم امتیازدهی هوشمند بلو لرن (عملکرد شما در هر بخش)</span>
+                            <span>سیستم امتیازدهی هوشمند کرانسا (عملکرد شما در هر بخش)</span>
                         </h3>
                         <span className="text-[11px] text-slate-400">هر فعالیت واقعی امتیاز شما را افزایش می‌دهد</span>
                     </div>

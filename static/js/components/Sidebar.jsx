@@ -86,7 +86,7 @@ function Sidebar({ currentView, currentUser, onNavigate, onOpenChatModal, onOpen
                             <BookOpen className="text-primary" size={15} />
                         </div>
                         <span className="mr-3 text-[15px] font-bold bg-gradient-to-l from-purple-300 to-indigo-300 bg-clip-text text-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap tracking-wide">
-                            بلو لرن
+                            کرانسا
                         </span>
                     </div>
 
@@ -174,7 +174,7 @@ function Sidebar({ currentView, currentUser, onNavigate, onOpenChatModal, onOpen
                     <div className="w-7 h-7 flex items-center justify-center rounded-lg bg-primary/15 border border-primary/20">
                         <BookOpen size={13} className="text-primary" />
                     </div>
-                    <span className="text-sm font-bold bg-gradient-to-l from-purple-300 to-indigo-300 bg-clip-text text-transparent">بلو لرن</span>
+                    <span className="text-sm font-bold bg-gradient-to-l from-purple-300 to-indigo-300 bg-clip-text text-transparent">کرانسا</span>
                 </div>
                 <div className="flex items-center gap-1">
                     <div className="flex items-center gap-0.5 bg-dark-lightest/70 p-1 rounded-xl border border-white/[0.05]">

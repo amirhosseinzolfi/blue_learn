@@ -105,9 +105,9 @@ function AuthView({ onAuthSuccess }) {
                             <div className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
                             <Bot size={32} className="text-white" />
                         </div>
-                        <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight mb-2 flex items-center gap-2">
-                            <span>بلو لرن</span>
-                            <span className="text-primary flex items-center"><Sparkles size={18} className="animate-pulse" /></span>
+                        <h1 className="text-xl md:text-2xl font-extrabold text-white tracking-tight mb-2 flex items-center justify-center gap-2 text-center">
+                            <span>پلتفرم هوشمند آموزش کرانسا</span>
+                            <span className="text-primary flex items-center shrink-0"><Sparkles size={18} className="animate-pulse" /></span>
                         </h1>
                         <p className="text-[12px] md:text-[13px] text-slate-400 font-medium leading-relaxed max-w-[320px]">
                             آموزش هوشمند و شخصی‌سازی شده با قدرت هوش مصنوعی تفسیری

@@ -649,11 +649,11 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
                             </div>
                             
                             <h1 className="text-3xl md:text-[42px] font-black text-white mb-4 bg-gradient-to-l from-white via-slate-100 to-purple-200 bg-clip-text text-transparent leading-tight text-center w-full">
-                                به پلتفرم هوشمند یادگیری <span className="bg-gradient-to-l from-primary to-indigo-400 bg-clip-text text-transparent font-black">بلو لرن</span> خوش آمدید
+                                به <span className="bg-gradient-to-l from-primary to-indigo-400 bg-clip-text text-transparent font-black">پلتفرم هوشمند آموزش کرانسا</span> خوش آمدید
                             </h1>
                             
                             <p className="text-slate-300 text-sm md:text-[15px] max-w-2xl leading-relaxed text-center w-full">
-                                بلو لرن دستیار هوشمند اختصاصی شماست که مباحث دلخواهتان را با برنامه‌ای منحصر‌به‌فرد، مربی هوشمند و ابزارهای تحلیلی پیشرفته به شما می‌آموزد.
+                                کرانسا دستیار هوشمند اختصاصی شماست که مباحث دلخواهتان را با برنامه‌ای منحصر‌به‌فرد، مربی هوشمند و ابزارهای تحلیلی پیشرفته به شما می‌آموزد.
                             </p>
                         </div>
 

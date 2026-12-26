@@ -36,7 +36,7 @@ function AdminSidebar({ activeTab, onNavigate, orgName, onLogout }) {
                     </div>
                     <div className="min-w-0">
                         <div className="text-sm font-extrabold text-white truncate">{orgName || 'پنل مدیریت'}</div>
-                        <div className="text-[11px] text-primary font-semibold">مدیریت بلو لرن</div>
+                        <div className="text-[11px] text-primary font-semibold">مدیریت کرانسا</div>
                     </div>
                 </div>
 
