@@ -1,9 +1,9 @@
 // ─── KaranSa Department Card Selector (Registration & Profile) ─────────────
 const KARANSA_DEPARTMENTS = [
     {
-        id: 'فنی و R&D',
-        title: 'فنی و R&D',
-        subtitle: 'عارضه‌یابی، تمیزسازی دیتا، تحقیق و توسعه محصولات و پشتیبانی فنی',
+        id: 'فنی و تحقیق و توسعه',
+        title: 'فنی و تحقیق و توسعه',
+        subtitle: 'شناسایی و کدینگ ابزار، بررسی مشخصات فنی، انتخاب ابزار مناسب و ارائه راهکارهای تخصصی',
         accent: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
         icon: (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -16,7 +16,7 @@ const KARANSA_DEPARTMENTS = [
     {
         id: 'بازرگانی خارجی',
         title: 'بازرگانی خارجی',
-        subtitle: 'مقایسه پرفورما و قیمت فروشندگان، مدیریت سفارش‌های وارداتی و انسجام داده‌ها',
+        subtitle: 'بررسی نیاز خرید، استعلام و مقایسه قیمت، ارزیابی تامین‌کنندگان، پیگیری سفارش‌های خارجی',
         accent: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
         icon: (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -27,10 +27,22 @@ const KARANSA_DEPARTMENTS = [
         ),
     },
     {
-        id: 'فروش و CRM',
-        title: 'فروش و CRM',
-        subtitle: 'مدیریت تماس‌های کال‌سنتر، تحلیل گزارش‌های فروش و پیگیری مشتریان',
+        id: 'فروش',
+        title: 'فروش',
+        subtitle: 'مدیریت فرصت‌های فروش، تحلیل نیاز مشتری، پیگیری مشتریان',
         accent: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+        icon: (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+                <polyline points="17 6 23 6 23 12" />
+            </svg>
+        ),
+    },
+    {
+        id: 'CRM',
+        title: 'CRM',
+        subtitle: 'مدیریت تماس‌های ورودی و خروجی، ثبت رویدادهای مشتری، پیگیری درخواست‌ها و ارزیابی کیفیت پاسخ‌گویی',
+        accent: 'text-teal-400 bg-teal-500/10 border-teal-500/20',
         icon: (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
@@ -40,7 +52,7 @@ const KARANSA_DEPARTMENTS = [
     {
         id: 'مالی و حسابداری',
         title: 'مالی و حسابداری',
-        subtitle: 'مغایرت‌گیری، گزارش‌گیری در اکسل و امور مرتبط با نرم‌افزار سپیدار',
+        subtitle: 'بررسی اسناد مالی، مدیریت دریافتنی‌ها و پرداختنی‌ها، تطبیق حساب‌ها و تهیه گزارش‌های مالی',
         accent: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
         icon: (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -57,9 +69,9 @@ const KARANSA_DEPARTMENTS = [
         ),
     },
     {
-        id: 'منابع انسانی (HR)',
-        title: 'منابع انسانی (HR)',
-        subtitle: 'غربال رزومه، جذب و استخدام، قراردادها، حقوق و دستمزد و امور اداری',
+        id: 'منابع انسانی',
+        title: 'منابع انسانی',
+        subtitle: 'جذب و ارزیابی نیرو، مدیریت آموزش، عملکرد کارکنان و فرآیندهای اداری',
         accent: 'text-rose-400 bg-rose-500/10 border-rose-500/20',
         icon: (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -71,9 +83,34 @@ const KARANSA_DEPARTMENTS = [
         ),
     },
     {
-        id: 'طراحی گرافیک و محتوا',
-        title: 'طراحی گرافیک و محتوا',
-        subtitle: 'طراحی کاتالوگ محصولات، روتوش تصویر، ویدیوگرافی و تولید نریشن',
+        id: 'سیستم و روش',
+        title: 'سیستم و روش',
+        subtitle: 'تحلیل و طراحی فرآیندها، تدوین مستندات، پایش شاخص‌ها و شناسایی فرصت‌های بهبود و اتوماسیون',
+        accent: 'text-violet-400 bg-violet-500/10 border-violet-500/20',
+        icon: (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+        ),
+    },
+    {
+        id: 'انبار و لجستیک',
+        title: 'انبار و لجستیک',
+        subtitle: 'کنترل موجودی، ثبت ورود و خروج کالا، آماده‌سازی سفارشات و هماهنگی ارسال و تحویل',
+        accent: 'text-orange-400 bg-orange-500/10 border-orange-500/20',
+        icon: (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                <line x1="12" y1="22.08" x2="12" y2="12" />
+            </svg>
+        ),
+    },
+    {
+        id: 'طراحی و گرافیک و محتوا',
+        title: 'طراحی و گرافیک و محتوا',
+        subtitle: 'طراحی کاتالوگ و محتوای معرفی محصولات، تولید محتوای تبلیغاتی و ...',
         accent: 'text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/20',
         icon: (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -85,9 +122,9 @@ const KARANSA_DEPARTMENTS = [
         ),
     },
     {
-        id: 'فناوری اطلاعات (IT)',
-        title: 'فناوری اطلاعات (IT)',
-        subtitle: 'مدیریت شبکه و سرورها، تیکتینگ و پشتیبانی فنی، وب‌سایت و گزارش‌های مدیریتی',
+        id: 'فناوری اطلاعات',
+        title: 'فناوری اطلاعات',
+        subtitle: 'مدیریت زیرساخت و سامانه‌ها، پشتیبانی کاربران، امنیت اطلاعات و توسعه راهکارهای نرم‌افزاری',
         accent: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20',
         icon: (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -101,7 +138,7 @@ const KARANSA_DEPARTMENTS = [
     {
         id: 'مدیریت',
         title: 'مدیریت',
-        subtitle: '',
+        subtitle: 'تحلیل عملکرد سازمان، پایش شاخص‌ها، برنامه‌ریزی و تصمیم‌گیری بر اساس گزارش‌ها',
         accent: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
         icon: (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -163,7 +200,7 @@ function DepartmentPicker({ value = '', onChange, compact = false, required = fa
                                     )}
                                 </div>
                                 {dept.subtitle && (
-                                    <p className="text-[11px] text-slate-400 leading-relaxed mt-1 line-clamp-2">
+                                    <p className="text-[11px] text-slate-400 leading-relaxed mt-1 line-clamp-3">
                                         {dept.subtitle}
                                     </p>
                                 )}
