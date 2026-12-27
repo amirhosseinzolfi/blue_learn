@@ -7,6 +7,36 @@ from app import models
 from app.config import settings as app_settings, get_env_api_key
 
 
+KARANSA_DEPARTMENT_DESCRIPTIONS: Dict[str, str] = {
+    "فنی و تحقیق و توسعه": "شناسایی و کدینگ ابزار، بررسی مشخصات فنی، انتخاب ابزار مناسب و ارائه راهکارهای تخصصی",
+    "بازرگانی خارجی": "بررسی نیاز خرید، استعلام و مقایسه قیمت، ارزیابی تامین‌کنندگان، پیگیری سفارش‌های خارجی",
+    "فروش": "مدیریت فرصت‌های فروش، تحلیل نیاز مشتری، پیگیری مشتریان",
+    "CRM": "مدیریت تماس‌های ورودی و خروجی، ثبت رویدادهای مشتری، پیگیری درخواست‌ها و ارزیابی کیفیت پاسخ‌گویی",
+    "مالی و حسابداری": "بررسی اسناد مالی، مدیریت دریافتنی‌ها و پرداختنی‌ها، تطبیق حساب‌ها و تهیه گزارش‌های مالی",
+    "منابع انسانی": "جذب و ارزیابی نیرو، مدیریت آموزش، عملکرد کارکنان و فرآیندهای اداری",
+    "سیستم و روش": "تحلیل و طراحی فرآیندها، تدوین مستندات، پایش شاخص‌ها و شناسایی فرصت‌های بهبود و اتوماسیون",
+    "انبار و لجستیک": "کنترل موجودی، ثبت ورود و خروج کالا، آماده‌سازی سفارشات و هماهنگی ارسال و تحویل",
+    "طراحی و گرافیک و محتوا": "طراحی کاتالوگ و محتوای معرفی محصولات، تولید محتوای تبلیغاتی و ...",
+    "فناوری اطلاعات": "مدیریت زیرساخت و سامانه‌ها، پشتیبانی کاربران، امنیت اطلاعات و توسعه راهکارهای نرم‌افزاری",
+    "مدیریت": "تحلیل عملکرد سازمان، پایش شاخص‌ها، برنامه‌ریزی و تصمیم‌گیری بر اساس گزارش‌ها",
+}
+
+
+def get_department_description(department: Optional[str]) -> str:
+    """Returns the Karansa responsibility description for a department name, or empty string."""
+    key = (department or "").strip()
+    return KARANSA_DEPARTMENT_DESCRIPTIONS.get(key, "")
+
+
+def format_department_with_description(department: Optional[str], fallback: str = "N/A") -> str:
+    """Formats a department name alongside its Karansa responsibility summary."""
+    name = (department or "").strip()
+    if not name:
+        return fallback
+    desc = get_department_description(name)
+    return f"{name} ({desc})" if desc else name
+
+
 def get_default_settings() -> Dict[str, Any]:
     """Returns default AI model and feature values (overridable via .env)."""
     return {
@@ -88,10 +118,13 @@ def resolve_user_ai_config(db: Session, user_id: int) -> Dict[str, Any]:
 
     user_info = ""
     if us:
+        dept_desc = get_department_description(us.department)
+        dept_resp_line = f"Department Responsibilities: {dept_desc}\n" if dept_desc else ""
         user_info = (
             f"Name: {us.name or 'N/A'}\n"
             f"Age: {us.age or 'N/A'}\n"
             f"Department: {us.department or 'N/A'}\n"
+            f"{dept_resp_line}"
             f"Education: {us.education or 'N/A'}\n"
             f"Experience: {us.background_experience or 'N/A'}\n"
             f"Additional Info: {us.additional_info or 'N/A'}"
@@ -143,10 +176,14 @@ def build_learner_personalization_context(
     additional_info = (us.additional_info if us and us.additional_info else (user_profile.additional_info if user_profile else "")) or "N/A"
     primary_goals = (user_profile.primary_goals if user_profile and user_profile.primary_goals else "") or "N/A"
 
+    dept_desc = get_department_description(department)
+    dept_resp_line = f"- Department Responsibilities: {dept_desc}\n" if dept_desc else ""
+
     parts.append(
         f"- Name: {name}\n"
         f"- Age: {age}\n"
         f"- Department / Team: {department}\n"
+        f"{dept_resp_line}"
         f"- Education / Job Role: {education}\n"
         f"- Background & Experience: {experience}\n"
         f"- Primary Goals: {primary_goals}\n"

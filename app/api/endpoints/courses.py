@@ -651,7 +651,13 @@ def generate_random_micro(
         prerequisites = []
 
     ai_cfg = resolve_user_ai_config(db, current_user.id)
-    user_info = ai_cfg["user_info"]
+    from app.services.settings_service import build_learner_personalization_context
+    user_info = build_learner_personalization_context(
+        db,
+        current_user.id,
+        course_id=course.id,
+        item_id=selected_item.id,
+    ) or ai_cfg["user_info"]
     user_api_key = ai_cfg["api_key"]
     user_content_model = ai_cfg["content_model"]
     user_image_model = ai_cfg["image_model"]

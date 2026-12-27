@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app import models, database
 from app.logger import logger
 from app.services import agent_service, profile_service
-from app.services.settings_service import resolve_user_ai_config
+from app.services.settings_service import resolve_user_ai_config, format_department_with_description
 from app.api.endpoints.auth import get_current_user
 
 router = APIRouter()
@@ -497,7 +497,7 @@ def refresh_recommendations(
         "  2 courses: High-value practical skills the user NEEDS for their role, department, or long-term goals (even if completely new to their course list).\n"
         "  1-2 courses: Fresh, inspiring NEW domains the user would likely LOVE based on their personality, curiosity, and interests.\n"
         "- Do NOT repeat or paraphrase any existing course.\n"
-        f"\nProfile: Dept={dept} | Role={edu} | Goal={goals} | Bg={bg}\n"
+        f"\nProfile: Dept={format_department_with_description(dept, fallback='عمومی')} | Role={edu} | Goal={goals} | Bg={bg}\n"
         f"Style={style_summary} | Strengths={', '.join(strengths[:6]) or '-'} | Interests={', '.join(interests[:6]) or '-'}\n"
         f"ALL Courses ({len(course_entries)}): {', '.join(course_entries) or 'none'}\n"
         f"Knowledge Graph — Mastered: {', '.join(mastered) or '-'} | Developing: {', '.join(developing) or '-'} | Low: {', '.join(weak_nodes) or '-'}\n"

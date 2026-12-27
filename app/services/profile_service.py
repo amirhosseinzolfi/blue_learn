@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app import models, database
 from app.logger import logger
 from app.services import agent_service, vector_service
-from app.services.settings_service import resolve_user_ai_config
+from app.services.settings_service import resolve_user_ai_config, format_department_with_description
 
 def run_profiling_background_task(user_id: int):
     """
@@ -89,7 +89,7 @@ def run_profiling_background_task(user_id: int):
         ]) if existing_nodes else "None"
         
         # Serialize biography and current cognitive state
-        profile_str = f"Name: {user_profile.name}, Age: {user_profile.age}, Department: {user_profile.department or 'N/A'}, Goals: {user_profile.primary_goals}, Education: {user_profile.education_level or 'N/A'}, Experience: {user_profile.background_experience or 'N/A'}"
+        profile_str = f"Name: {user_profile.name}, Age: {user_profile.age}, Department: {format_department_with_description(user_profile.department)}, Goals: {user_profile.primary_goals}, Education: {user_profile.education_level or 'N/A'}, Experience: {user_profile.background_experience or 'N/A'}"
         
         strengths = json.loads(cog_profile.strength_areas_json) if cog_profile.strength_areas_json else []
         interests = json.loads(cog_profile.interests_json) if cog_profile.interests_json else []
@@ -354,7 +354,7 @@ def rebuild_user_cognitive_profile(db: Session, user_id: int) -> dict:
         # Build complete context block for profiler
         profile_str = (
             f"نام: {user_profile.name or 'کاربر'}, سن: {user_profile.age or 'نامشخص'}, "
-            f"دپارتمان: {user_profile.department or 'نامشخص'}, "
+            f"دپارتمان: {format_department_with_description(user_profile.department, fallback='نامشخص')}, "
             f"تحصیلات: {user_profile.education_level or 'نامشخص'}, "
             f"پیش‌زمینه: {user_profile.background_experience or ''}, "
             f"اهداف: {user_profile.primary_goals or 'یادگیری و توسعه فردی'}"

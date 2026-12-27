@@ -9,7 +9,7 @@ from app.logger import logger
 from app.schemas import StudyTimeUpdate
 from app.services import agent_service
 from app.services.profile_service import run_profiling_background_task
-from app.services.settings_service import resolve_user_ai_config
+from app.services.settings_service import resolve_user_ai_config, build_learner_personalization_context
 from app.services.source_ingestion_service import build_source_context_for_item
 from app.services.quiz_gate_service import ensure_item_unlocked, get_course_quiz_gate_map
 from app.api.endpoints.auth import get_current_user, require_amir_user
@@ -175,7 +175,12 @@ def generate_specific_micro(
         prerequisites = []
         
     ai_cfg = resolve_user_ai_config(db, current_user.id)
-    user_info = ai_cfg["user_info"]
+    user_info = build_learner_personalization_context(
+        db,
+        current_user.id,
+        course_id=course.id,
+        item_id=item.id,
+    ) or ai_cfg["user_info"]
     user_api_key = ai_cfg["api_key"]
     user_content_model = ai_cfg["content_model"]
     user_image_model = ai_cfg["image_model"]

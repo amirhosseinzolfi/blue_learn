@@ -8,7 +8,7 @@ from app import models, database
 from app.logger import logger
 from app.schemas import ChatRequest, ChatHistoryResponse, CoachChatRequest
 from app.services import agent_service, vector_service
-from app.services.settings_service import resolve_user_ai_config
+from app.services.settings_service import resolve_user_ai_config, build_learner_personalization_context
 from app.services.source_ingestion_service import build_source_context_for_item
 from app.services.quiz_gate_service import ensure_item_unlocked
 from app.api.endpoints.auth import get_current_user, require_amir_user
@@ -237,46 +237,12 @@ def chat_coach_endpoint(
     # Build rich full-user profile context only when personalization action is requested
     personalization_context = None
     if request.action == "personalization":
-        user_settings = db.query(models.UserSettings).filter(models.UserSettings.user_id == current_user.id).first()
-        parts = []
-        if user_settings:
-            parts.append(
-                f"- Name: {user_settings.name or current_user.username}\n"
-                f"- Age: {user_settings.age or 'N/A'}\n"
-                f"- Department: {user_settings.department or 'N/A'}\n"
-                f"- Education/Job: {user_settings.education or 'N/A'}\n"
-                f"- Background & Experience: {user_settings.background_experience or 'N/A'}\n"
-                f"- Additional Notes: {user_settings.additional_info or 'N/A'}"
-            )
-        if user_profile:
-            if user_profile.primary_goals:
-                parts.append(f"- Primary Goals: {user_profile.primary_goals}")
-            cp = user_profile.cognitive_profile
-            if cp:
-                def _safe_list(raw):
-                    try:
-                        return json.loads(raw) if raw else []
-                    except Exception:
-                        return []
-                strengths = _safe_list(cp.strength_areas_json)
-                interests = _safe_list(cp.interests_json)
-                parts.append(
-                    f"- Learning Style: {cp.learning_style_summary or 'N/A'}\n"
-                    f"- Learner Personality: {cp.personality_summary or 'N/A'}\n"
-                    f"- Strength Areas: {', '.join(strengths) if strengths else 'N/A'}\n"
-                    f"- Interests: {', '.join(interests) if interests else 'N/A'}"
-                )
-            top_nodes = (
-                db.query(models.KnowledgeNode)
-                .filter(models.KnowledgeNode.user_id == user_profile.id)
-                .order_by(models.KnowledgeNode.mastery_score.desc())
-                .limit(12)
-                .all()
-            )
-            if top_nodes:
-                nodes_str = ", ".join([f"{n.concept} ({int((n.mastery_score or 0) * 100)}%)" for n in top_nodes])
-                parts.append(f"- Known Concepts (Knowledge Graph): {nodes_str}")
-        personalization_context = "\n".join(parts) if parts else user_info
+        personalization_context = build_learner_personalization_context(
+            db,
+            current_user.id,
+            course_id=course.id,
+            item_id=item.id,
+        ) or user_info
 
     # Load original user source material chunks for this session (if source-grounded course)
     source_material_context = build_source_context_for_item(db, item, max_chars=6000)
