@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from app import database, models
+from app.config import settings as app_settings
 from app.logger import logger
 from app.services import agent_service
 from app.services.settings_service import (
@@ -794,6 +795,12 @@ def run_exercise_grading_background_task(submission_id: int):
         except Exception:
             payload = {}
 
+        grading_model = (
+            os.getenv("AVALAI_EXERCISE_GRADING_MODEL")
+            or app_settings.avalai_exercise_grading_model
+            or "gemini-flash-latest"
+        ).strip()
+
         result = agent_service.grade_department_exercise(
             exercise_title=sub.exercise_title,
             department=format_department_with_description(sub.department, fallback="نامشخص"),
@@ -801,7 +808,7 @@ def run_exercise_grading_background_task(submission_id: int):
             exercise_rubric=rubric,
             submission_payload=payload,
             api_key=ai_cfg["api_key"],
-            model=ai_cfg["knowledge_model"],
+            model=grading_model,
         )
 
         sub.score_percent = float(result["score_percent"])

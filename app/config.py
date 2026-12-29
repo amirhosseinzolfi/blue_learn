@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     avalai_content_model: str = os.getenv("AVALAI_CONTENT_MODEL", "gemini-flash-lite-latest")
     avalai_coach_model: str = os.getenv("AVALAI_COACH_MODEL", "gemini-flash-lite-latest")
     avalai_knowledge_model: str = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gemini-flash-lite-latest")
+    avalai_exercise_grading_model: str = os.getenv("AVALAI_EXERCISE_GRADING_MODEL", "gemini-flash-latest")
     avalai_image_model: str = os.getenv("AVALAI_IMAGE_MODEL", "gemini-flash-lite-latest")
     avalai_embedding_model: str = os.getenv("AVALAI_EMBEDDING_MODEL", "text-embedding-3-small")
 
