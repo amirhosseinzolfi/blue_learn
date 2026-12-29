@@ -15,9 +15,9 @@ from app.services.settings_service import (
     resolve_user_ai_config,
 )
 
-EXERCISES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "t"))
+EXERCISES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "exercises"))
 
-# Canonical registry of all 13 KaranSa department exercises in folder `t/`.
+# Canonical registry of all 13 KaranSa department exercises in `app/data/exercises/`.
 ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
     {
         "id": "01-IT-Budget",
