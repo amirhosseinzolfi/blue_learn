@@ -28,7 +28,8 @@ from app.services.source_ingestion_service import (
 
 EXERCISES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "exercises"))
 
-# Canonical registry of all 13 KaranSa department exercises in `app/data/exercises/`.
+# Active 1-to-1 mapping of the 10 KaranSa department exercises in `app/data/exercises/`.
+# Unused reserve files kept in `app/data/exercises/`: KaranSa-05-Cash-Flow.html, KaranSa-07-Landed-Cost.html, KaranSa-13-Office-Supplies.html.
 ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
     {
         "id": "01-IT-Budget",
@@ -67,15 +68,6 @@ ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
         "departments": ["مالی و حسابداری"],
     },
     {
-        "id": "05-Cash-Flow",
-        "filename": "KaranSa-05-Cash-Flow.html",
-        "title": "کدام هفته پول کم می‌آوریم؟",
-        "subtitle": "پیش‌بینی جریان نقدی ۸ هفته‌ای، تحلیل سناریوهای وصول و پیشنهاد جابه‌جایی پرداخت‌ها",
-        "badge": "مالی / جریان نقدی",
-        "role_label": "کارشناس خزانه",
-        "departments": ["مالی و حسابداری"],
-    },
-    {
         "id": "06-Foreign-Payment",
         "filename": "KaranSa-06-Foreign-Payment.html",
         "title": "قبل از اینکه حواله بزنید",
@@ -83,15 +75,6 @@ ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
         "badge": "بازرگانی / پرداخت خرید خارجی",
         "role_label": "کارشناس بازرگانی خارجی",
         "departments": ["بازرگانی خارجی"],
-    },
-    {
-        "id": "07-Landed-Cost",
-        "filename": "KaranSa-07-Landed-Cost.html",
-        "title": "این فرز واقعاً چند تمام شد؟",
-        "subtitle": "تسهیم هزینه‌های حمل، ترخیص و کارمزد ارزی و محاسبه بهای تمام‌شده هر واحد کالا",
-        "badge": "بازرگانی و مالی / بهای تمام‌شده",
-        "role_label": "کارشناس بازرگانی / مالی",
-        "departments": ["بازرگانی خارجی", "مالی و حسابداری"],
     },
     {
         "id": "08-Technical-Equivalence",
@@ -138,21 +121,12 @@ ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
         "role_label": "طراح گرافیک",
         "departments": ["طراحی و گرافیک و محتوا"],
     },
-    {
-        "id": "13-Office-Supplies",
-        "filename": "KaranSa-13-Office-Supplies.html",
-        "title": "قبل از اینکه چای تمام شود",
-        "subtitle": "محاسبه نقطه سفارش اقلام مصرفی، اولویت‌بندی خرید در سقف بودجه و کشف اقلام راکد",
-        "badge": "اداری / پایش موجودی اقلام مصرفی",
-        "role_label": "کارشناس اداری / منابع انسانی",
-        "departments": ["منابع انسانی"],
-    },
 ]
 
 _EXERCISE_BY_ID: Dict[str, Dict[str, Any]] = {ex["id"]: ex for ex in ENTERPRISE_EXERCISES}
 
 # Fallback analytical exercises shown for Management (until a dedicated management exercise is added)
-_MANAGEMENT_FALLBACK_IDS = ["05-Cash-Flow", "03-Performance-Evaluation", "09-Warehouse-Report"]
+_MANAGEMENT_FALLBACK_IDS = ["04-Petty-Cash", "03-Performance-Evaluation", "09-Warehouse-Report"]
 
 _DEPARTMENT_ALIASES: Dict[str, str] = {
     "فنی و R&D": "فنی و تحقیق و توسعه",
