@@ -28,7 +28,7 @@ from app.services.source_ingestion_service import (
 
 EXERCISES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "exercises"))
 
-# Active 1-to-1 mapping of the 10 KaranSa department exercises in `app/data/exercises/`.
+# Active 1-to-1 mapping of all 11 KaranSa department exercises in `app/data/exercises/` (including Management).
 # Unused reserve files kept in `app/data/exercises/`: KaranSa-05-Cash-Flow.html, KaranSa-07-Landed-Cost.html, KaranSa-13-Office-Supplies.html.
 ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
     {
@@ -121,12 +121,18 @@ ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
         "role_label": "طراح گرافیک",
         "departments": ["طراحی و گرافیک و محتوا"],
     },
+    {
+        "id": "14-Group-Trip-Everyone",
+        "filename": "KaranSa-14-Group-Trip-Everyone.html",
+        "title": "از گروه شلوغ تا یک برنامهٔ قطعی",
+        "subtitle": "بیست پیام درهم، سه پیشنهاد قیمت و دوستانی که هر کدام یک چیز می‌خواهند.",
+        "badge": "مدیریت / برنامه‌ریزی و هماهنگی",
+        "role_label": "مدیر / هماهنگ‌کننده",
+        "departments": ["مدیریت"],
+    },
 ]
 
 _EXERCISE_BY_ID: Dict[str, Dict[str, Any]] = {ex["id"]: ex for ex in ENTERPRISE_EXERCISES}
-
-# Fallback analytical exercises shown for Management (until a dedicated management exercise is added)
-_MANAGEMENT_FALLBACK_IDS = ["04-Petty-Cash", "03-Performance-Evaluation", "09-Warehouse-Report"]
 
 _DEPARTMENT_ALIASES: Dict[str, str] = {
     "فنی و R&D": "فنی و تحقیق و توسعه",
@@ -200,15 +206,7 @@ def get_exercises_for_department(department: Optional[str]) -> Dict[str, Any]:
             "exercises": matched,
         }
 
-    if norm == "مدیریت":
-        matched = [_EXERCISE_BY_ID[eid] for eid in _MANAGEMENT_FALLBACK_IDS if eid in _EXERCISE_BY_ID]
-        return {
-            "department": raw,
-            "has_department": True,
-            "is_management_fallback": True,
-            "exercises": matched,
-        }
-
+    # Standard 1-to-1 department match (including "مدیریت" -> 14-Group-Trip-Everyone)
     matched = [ex for ex in ENTERPRISE_EXERCISES if norm in ex["departments"]]
     return {
         "department": raw,
