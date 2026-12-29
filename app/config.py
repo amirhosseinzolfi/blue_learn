@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     avalai_api_key: str = os.getenv("AVALAI_API_KEY", "")
     avalai_base_url: str = os.getenv("AVALAI_BASE_URL", "https://api.avalai.ir/v1")
     avalai_content_model: str = os.getenv("AVALAI_CONTENT_MODEL", "gemini-flash-lite-latest")
+    avalai_quiz_model: str = os.getenv("AVALAI_QUIZ_MODEL", "gemini-flash-latest")
     avalai_coach_model: str = os.getenv("AVALAI_COACH_MODEL", "gemini-flash-lite-latest")
     avalai_knowledge_model: str = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gemini-flash-lite-latest")
     avalai_exercise_grading_model: str = os.getenv("AVALAI_EXERCISE_GRADING_MODEL", "gemini-flash-latest")

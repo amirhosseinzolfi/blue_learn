@@ -33,6 +33,7 @@ from app.services.source_ingestion_service import ensure_full_chunk_coverage
 # ==========================================
 
 DEFAULT_CONTENT_MODEL   = os.getenv("AVALAI_CONTENT_MODEL", "gemini-flash-lite-latest")
+DEFAULT_QUIZ_MODEL      = os.getenv("AVALAI_QUIZ_MODEL", "gemini-flash-latest")
 DEFAULT_COACH_MODEL     = os.getenv("AVALAI_COACH_MODEL", "gemini-flash-lite-latest")
 DEFAULT_KNOWLEDGE_MODEL = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gemini-flash-lite-latest")
 DEFAULT_IMAGE_MODEL     = os.getenv("AVALAI_IMAGE_MODEL", "gemini-flash-lite-latest")
@@ -65,6 +66,15 @@ def get_content_llm(api_key: Optional[str] = None, model: Optional[str] = None) 
         api_key=_resolve_api_key(api_key),
         base_url=_resolve_base_url(),
         temperature=0.7,
+    )
+
+def get_quiz_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatOpenAI:
+    """Dedicated low-temperature LLM for accurate multiple-choice quiz generation."""
+    return ChatOpenAI(
+        model=_resolve_model(model, DEFAULT_QUIZ_MODEL),
+        api_key=_resolve_api_key(api_key),
+        base_url=_resolve_base_url(),
+        temperature=0.25,
     )
 
 def get_coach_llm(api_key: Optional[str] = None, model: Optional[str] = None) -> ChatOpenAI:
@@ -1361,19 +1371,31 @@ def generate_session_quiz(
     user_context: Optional[str] = None,
     api_key: Optional[str] = None,
     content_model: Optional[str] = None,
+    quiz_model: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     Generates a structured multiple-choice quiz grounded in the session's content.
-    Returns a normalized list of question dicts with exactly 4 options and valid correct_index.
+    Uses dedicated `gemini-flash-latest` (or AVALAI_QUIZ_MODEL) at low temperature
+    and validates option integrity without placeholder padding.
     """
     num_questions = max(3, min(10, int(num_questions or 5)))
-    logger.log_process_start("Session Quiz Generation", f"Generating {num_questions} MCQs for '{session_title}'")
+    resolved_model = (
+        quiz_model
+        or os.getenv("AVALAI_QUIZ_MODEL")
+        or settings.avalai_quiz_model
+        or "gemini-flash-latest"
+    ).strip()
+    logger.log_process_start("Session Quiz Generation", f"Generating {num_questions} MCQs for '{session_title}' via {resolved_model}")
     start_time = time.time()
 
-    # Trim very long lesson texts safely so prompt stays within model limits
+    # Preserve both opening definitions and closing takeaways for long sessions
     content_snippet = (session_content or "").strip()
-    if len(content_snippet) > 16000:
-        content_snippet = content_snippet[:16000] + "\n\n[...]"
+    if len(content_snippet) > 20000:
+        content_snippet = (
+            content_snippet[:14000]
+            + "\n\n[... بخش میانی برای حفظ حجم مناسب خلاصه شد ...]\n\n"
+            + content_snippet[-5000:]
+        )
 
     objectives_str = ", ".join(learning_objectives) if learning_objectives else "Not provided"
     concepts_str = ", ".join(key_concepts) if key_concepts else "Not provided"
@@ -1408,7 +1430,7 @@ def generate_session_quiz(
         f"Generate exactly {num_questions} distinct personalized multiple-choice questions now."
     )
 
-    llm = get_content_llm(api_key, content_model)
+    llm = get_quiz_llm(api_key, resolved_model)
     structured_llm = llm.with_structured_output(SessionQuizSchema, method="function_calling")
     prompt_template = ChatPromptTemplate.from_messages([
         SystemMessage(content=system_prompt),
@@ -1426,23 +1448,27 @@ def generate_session_quiz(
     )
 
     normalized: List[Dict[str, Any]] = []
-    for idx, q in enumerate((result.questions if result else [])[:num_questions]):
+    for q in (result.questions if result else []):
+        q_text = (q.question or "").strip()
         opts = [str(o).strip() for o in (q.options or []) if str(o).strip()]
-        if len(opts) < 2:
+        if not q_text or len(opts) < 4:
             continue
-        while len(opts) < 4:
-            opts.append(f"گزینه {len(opts) + 1}")
+        if not isinstance(q.correct_index, int) or q.correct_index < 0 or q.correct_index >= 4:
+            continue
         opts = opts[:4]
-        correct_idx = q.correct_index if isinstance(q.correct_index, int) and 0 <= q.correct_index < len(opts) else 0
+        if len(set(opts)) < 4:
+            continue
         normalized.append({
-            "id": idx + 1,
-            "question": q.question.strip(),
+            "id": len(normalized) + 1,
+            "question": q_text,
             "options": opts,
-            "correct_index": correct_idx,
+            "correct_index": q.correct_index,
             "explanation": (q.explanation or "").strip(),
             "concept": (q.concept or session_title).strip(),
             "difficulty": (q.difficulty or "متوسط").strip(),
         })
+        if len(normalized) >= num_questions:
+            break
 
     if not normalized:
         raise ValueError("AI could not generate valid quiz questions for this session.")

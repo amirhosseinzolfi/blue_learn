@@ -1,10 +1,12 @@
 import json
 import datetime
+import os
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 
 from app import models, database
+from app.config import settings as app_settings
 from app.logger import logger
 from app.schemas import QuizSubmitRequest
 from app.services import agent_service
@@ -146,6 +148,11 @@ def generate_item_quiz(
             course_id=item.course_id,
             item_id=item.id,
         )
+        quiz_model = (
+            os.getenv("AVALAI_QUIZ_MODEL")
+            or app_settings.avalai_quiz_model
+            or "gemini-flash-latest"
+        ).strip()
         try:
             questions = agent_service.generate_session_quiz(
                 course_title=item.course.title,
@@ -157,7 +164,7 @@ def generate_item_quiz(
                 previous_questions=previous_questions,
                 user_context=user_context,
                 api_key=ai_cfg["api_key"],
-                content_model=ai_cfg["content_model"],
+                quiz_model=quiz_model,
             )
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))

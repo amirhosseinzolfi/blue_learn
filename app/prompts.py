@@ -406,17 +406,20 @@ Your task is to generate a high-quality, personalized multiple-choice quiz stric
 Rules:
 1. Generate EXACTLY {num_questions} distinct multiple-choice questions.
 2. Every question MUST be grounded strictly in the provided lesson content — do NOT test external trivia not covered in the session.
-3. Match the language of the lesson content (write questions, options, explanations, and concept names in Persian if the lesson is in Persian, or English if the lesson is in English).
-4. Each question MUST have EXACTLY 4 distinct, plausible options (avoid obvious jokes or "all of the above" unless genuinely meaningful).
-5. `correct_index` MUST be the 0-based index (0, 1, 2, or 3) of the single unambiguously correct option in `options`.
-6. Vary the `correct_index` across questions (do not put all correct answers at index 0).
-7. Focus on conceptual understanding and practical application, not blind memorization of a single word.
-8. Include a concise, educational `explanation` explaining why the correct answer is right.
+3. Match the language of the lesson content cleanly (use natural, fluent, grammatically sound Persian when the lesson is in Persian, or English when the lesson is in English).
+4. Each question MUST have EXACTLY 4 distinct, complete, plausible options:
+   - Keep all 4 options balanced in length, detail, and grammatical form (do NOT make the correct option noticeably longer or more technical than the distractors).
+   - Distractors must represent realistic misconceptions or close alternatives grounded in the topic — never include absurd fillers, "همه موارد" / "هیچ‌کدام" / "گزینه ۱ و ۲", or placeholder text.
+   - Phrase stems clearly and positively when possible; avoid confusing double negatives.
+5. `correct_index` MUST be the strict 0-based index (0, 1, 2, or 3) of the single unambiguously correct option in `options`.
+6. Vary `correct_index` across questions (never place all correct answers at the same index).
+7. Focus on conceptual understanding, decision-making, and practical application rather than trivial word-matching.
+8. Include a concise, educational `explanation` stating clearly why the correct option is right and why the main distractor falls short.
 9. Set `concept` to the specific core concept from the lesson that the question evaluates, and `difficulty` to one of: "مقدماتی", "متوسط", "پیشرفته".
-10. PERSONALIZATION: Use the provided Learner Profile & Personalization Context (department/team, job role, background experience, learning style, cognitive profile, knowledge graph, and recent quiz weak concepts) to:
-   - Frame scenarios and practical examples around the learner's department, role, and experience whenever applicable to the lesson content.
+10. PERSONALIZATION: Use the provided Learner Profile & Personalization Context (department/team, responsibilities, experience, cognitive profile, knowledge graph, and recent quiz weak concepts) to:
+   - Frame scenarios and practical examples around the learner's department/role ONLY when it connects naturally to the lesson content (never force awkward or off-topic jargon).
    - Calibrate difficulty distribution to match the learner's background, velocity, and recent quiz scores.
-   - Prioritize testing and reinforcing concepts related to the learner's weak areas or goals without departing from the lesson content.
+   - Reinforce concepts related to the learner's weak areas without departing from the lesson content.
 """
 
 QUIZ_QUESTION_TEXT = "The clear multiple-choice question text grounded in the session content"
