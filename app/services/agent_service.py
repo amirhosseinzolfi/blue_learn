@@ -1614,9 +1614,8 @@ def grade_department_exercise(
     submission and extract concise Persian weakness keywords.
     """
     start_time = time.time()
-    logger.log_process_start(f"Enterprise Exercise Grading: '{exercise_title}'")
-
     resolved_model = (model or os.getenv("AVALAI_EXERCISE_GRADING_MODEL") or settings.avalai_exercise_grading_model or "gemini-flash-latest").strip()
+    logger.log_process_start("Enterprise Exercise Grading", f"Grading '{exercise_title}' via {resolved_model}")
     llm = get_knowledge_llm(api_key=api_key, model=resolved_model)
     system_prompt = prompts.EXERCISE_GRADING_SYSTEM_PROMPT.format(
         learner_context=learner_context or "Not provided",
