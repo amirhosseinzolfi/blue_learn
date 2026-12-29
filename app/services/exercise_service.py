@@ -838,3 +838,316 @@ def run_exercise_grading_background_task(submission_id: int):
             pass
     finally:
         db.close()
+
+
+MAX_STEP_CHECKS = 2
+
+
+def _html_table_friendly_text(raw_html: str) -> str:
+    """Converts workbook answer HTML (including tables) into readable row-by-row text."""
+    if not raw_html:
+        return ""
+    txt = re.sub(r"<details[^>]*>\s*<summary>.*?</summary>", "", raw_html, flags=re.S)
+    txt = re.sub(r"</t[dh]>", " | ", txt, flags=re.I)
+    txt = re.sub(r"</tr>|</p>|</li>|<br\s*/?>|</h[1-6]>", "\n", txt, flags=re.I)
+    txt = re.sub(r"<[^>]+>", " ", txt)
+    lines = [re.sub(r"\s+", " ", ln).strip(" |") for ln in txt.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def get_step_execution_and_ground_truth(exercise_id: str, step_number: int) -> Optional[Dict[str, Any]]:
+    """
+    Extracts case-study documents available up to `step_number` alongside the exact
+    official answer + self-check ground truth for that step from the workbook HTML.
+    """
+    path = get_exercise_html_path(exercise_id)
+    if not path:
+        return None
+    meta = get_exercise_meta(exercise_id) or {}
+    parsed = _parse_exercise_data(exercise_id)
+    steps = parsed.get("steps") or []
+    if step_number < 1 or step_number > len(steps):
+        return None
+
+    with open(path, "r", encoding="utf-8") as f:
+        raw_html = f.read()
+
+    st_obj = steps[step_number - 1]
+    step_doc_indices = set(st_obj.get("docs") or [])
+
+    # Determine when late documents appear
+    late_doc_step: Dict[int, int] = {}
+    for s_idx, s_item in enumerate(steps, 1):
+        for doc_i in s_item.get("docs") or []:
+            files = parsed.get("files") or []
+            if doc_i < len(files) and files[doc_i].get("late"):
+                late_doc_step[doc_i] = s_idx
+
+    # Build documents text available up to this step
+    doc_sections: List[str] = []
+    for idx, fobj in enumerate(parsed.get("files") or []):
+        is_late = bool(fobj.get("late"))
+        introduced_at = late_doc_step.get(idx, 0)
+        if is_late and (introduced_at == 0 or introduced_at > step_number):
+            continue
+        txt = (fobj.get("t") or "").strip()
+        if not txt:
+            continue
+        role_tag = "مدرک اصلی این گام" if idx in step_doc_indices else "مدرک پرونده / مراحل قبل"
+        heading = fobj.get("h") or fobj.get("n") or f"Doc {idx}"
+        doc_sections.append(f"--- [{role_tag}] {heading} ({fobj.get('n', '')}) ---\n{txt}")
+
+    step_documents_text = "\n\n".join(doc_sections)
+    if len(step_documents_text) > 28000:
+        step_documents_text = step_documents_text[:28000] + "\n[...]"
+
+    # Extract step task, checks, and official full answer block from <article id="s{step_number}">
+    art_html = _extract_block(raw_html, "article", elem_id=f"s{step_number}")
+    step_title = _strip_tags(_extract_block(art_html, "h2")) or st_obj.get("title") or f"گام {step_number}"
+    task_html = _extract_block(art_html, "p", class_name="task")
+    step_task_text = _strip_tags(re.sub(r"^\s*<b>[^<]*</b>\s*", "", task_html))
+
+    # Map check question labels to expected numeric/choice answers
+    checks_html = _extract_block(art_html, "section", class_name="checks")
+    label_by_id: Dict[str, str] = {}
+    for for_id, lbl_inner in re.findall(r'<label for="([^"]+)"[^>]*>(.*?)</label>', checks_html, flags=re.S):
+        label_by_id[for_id] = _strip_tags(lbl_inner)
+
+    truth_lines: List[str] = [
+        f"Exercise: {meta.get('title') or parsed.get('title') or exercise_id}",
+        f"Step {step_number}: {step_title}",
+        f"Task: {step_task_text}",
+        "",
+        "=== Verification Check Ground-Truth Answers ===",
+    ]
+    for j, ch in enumerate(st_obj.get("checks") or []):
+        q_lbl = label_by_id.get(f"c{step_number}_{j}", f"Check {j + 1}")
+        truth_lines.append(
+            f"- {q_lbl}: {ch.get('a')} {ch.get('u', '')} (tolerance={ch.get('t', 0)}) | Note: {ch.get('h', '')}"
+        )
+
+    ans_block = _extract_block(art_html, "details", class_name="answer")
+    ans_text = _html_table_friendly_text(ans_block)
+    if ans_text:
+        truth_lines.append("\n=== Official Workbook Answer For This Step ===")
+        truth_lines.append(ans_text)
+
+    if step_number >= 3:
+        s5_html = _extract_block(raw_html, "article", elem_id="s5")
+        paper_html = _extract_block(s5_html, "div", class_name="paper")
+        paper_text = _html_table_friendly_text(paper_html)
+        if paper_text:
+            truth_lines.append("\n=== Final Reference Deliverable Excerpt ===")
+            truth_lines.append(paper_text[:2500])
+
+    return {
+        "exercise_title": meta.get("title") or parsed.get("title") or exercise_id,
+        "step_title": step_title,
+        "step_task_text": step_task_text,
+        "step_documents_text": step_documents_text,
+        "step_ground_truth": "\n".join(truth_lines),
+    }
+
+
+def get_step_drafts_map(db: Session, user_id: int, course_id: int, exercise_id: str) -> Dict[str, str]:
+    rows = (
+        db.query(models.ExerciseStepDraft)
+        .filter(
+            models.ExerciseStepDraft.user_id == user_id,
+            models.ExerciseStepDraft.course_id == course_id,
+            models.ExerciseStepDraft.exercise_id == exercise_id,
+        )
+        .all()
+    )
+    return {str(r.step_number): (r.prompt_text or "") for r in rows}
+
+
+def upsert_step_drafts(
+    db: Session,
+    user_id: int,
+    course_id: int,
+    exercise_id: str,
+    step_prompts: Dict[str, str],
+) -> Dict[str, str]:
+    """Upserts per-step prompt texts for a user/course/exercise in DB."""
+    if not isinstance(step_prompts, dict):
+        return get_step_drafts_map(db, user_id, course_id, exercise_id)
+
+    now = datetime.datetime.utcnow()
+    existing_rows = (
+        db.query(models.ExerciseStepDraft)
+        .filter(
+            models.ExerciseStepDraft.user_id == user_id,
+            models.ExerciseStepDraft.course_id == course_id,
+            models.ExerciseStepDraft.exercise_id == exercise_id,
+        )
+        .all()
+    )
+    by_step = {r.step_number: r for r in existing_rows}
+
+    for k, v in step_prompts.items():
+        try:
+            step_num = int(k)
+        except (TypeError, ValueError):
+            continue
+        if step_num < 1 or step_num > 10:
+            continue
+        text_val = str(v) if v is not None else ""
+        row = by_step.get(step_num)
+        if row:
+            if row.prompt_text != text_val:
+                row.prompt_text = text_val
+                row.updated_at = now
+        else:
+            row = models.ExerciseStepDraft(
+                user_id=user_id,
+                course_id=course_id,
+                exercise_id=exercise_id,
+                step_number=step_num,
+                prompt_text=text_val,
+                updated_at=now,
+            )
+            db.add(row)
+            by_step[step_num] = row
+
+    db.commit()
+    return {str(s): (r.prompt_text or "") for s, r in by_step.items()}
+
+
+def serialize_step_check(chk: models.ExerciseStepCheck) -> Dict[str, Any]:
+    try:
+        ev = json.loads(chk.evaluation_json or "{}")
+        if not isinstance(ev, dict):
+            ev = {}
+    except Exception:
+        ev = {}
+
+    return {
+        "id": chk.id,
+        "step_number": chk.step_number,
+        "attempt_number": chk.attempt_number,
+        "prompt_text": chk.prompt_text,
+        "ai_output": chk.ai_output,
+        "match_score": chk.match_score,
+        "verdict": chk.verdict,
+        "comparison_summary": ev.get("comparison_summary", ""),
+        "matched_points": ev.get("matched_points", []) if isinstance(ev.get("matched_points"), list) else [],
+        "missing_or_wrong_points": ev.get("missing_or_wrong_points", []) if isinstance(ev.get("missing_or_wrong_points"), list) else [],
+        "prompt_improvement_tip": ev.get("prompt_improvement_tip", ""),
+        "model_used": chk.model_used,
+        "created_at": chk.created_at.isoformat() if chk.created_at else None,
+    }
+
+
+def get_step_checks_map(
+    db: Session,
+    user_id: int,
+    course_id: int,
+    exercise_id: str,
+    steps_count: int = 4,
+) -> Dict[str, Any]:
+    rows = (
+        db.query(models.ExerciseStepCheck)
+        .filter(
+            models.ExerciseStepCheck.user_id == user_id,
+            models.ExerciseStepCheck.course_id == course_id,
+            models.ExerciseStepCheck.exercise_id == exercise_id,
+        )
+        .order_by(models.ExerciseStepCheck.attempt_number.asc(), models.ExerciseStepCheck.id.asc())
+        .all()
+    )
+    grouped: Dict[int, List[Dict[str, Any]]] = {i: [] for i in range(1, steps_count + 1)}
+    for r in rows:
+        grouped.setdefault(r.step_number, []).append(serialize_step_check(r))
+
+    result: Dict[str, Any] = {}
+    for s_num, hist in grouped.items():
+        used = len(hist)
+        result[str(s_num)] = {
+            "used_attempts": used,
+            "max_attempts": MAX_STEP_CHECKS,
+            "remaining_attempts": max(0, MAX_STEP_CHECKS - used),
+            "history": hist,
+        }
+    return result
+
+
+def execute_and_record_step_check(
+    db: Session,
+    user_id: int,
+    course_id: int,
+    exercise_id: str,
+    step_number: int,
+    prompt_text: str,
+) -> Dict[str, Any]:
+    """
+    Saves the step prompt draft in DB, verifies the learner still has remaining
+    attempts (< 2) for this step, executes the prompt with gemini-flash-latest,
+    compares the output against the workbook ground truth, and persists the check.
+    """
+    clean_prompt = (prompt_text or "").strip()
+    if not clean_prompt:
+        raise ValueError("لطفاً ابتدا متن پرامپت خود را برای این گام وارد کنید.")
+
+    used = (
+        db.query(models.ExerciseStepCheck)
+        .filter(
+            models.ExerciseStepCheck.user_id == user_id,
+            models.ExerciseStepCheck.course_id == course_id,
+            models.ExerciseStepCheck.exercise_id == exercise_id,
+            models.ExerciseStepCheck.step_number == step_number,
+        )
+        .count()
+    )
+    if used >= MAX_STEP_CHECKS:
+        raise PermissionError("شما حداکثر ۲ بار مجاز به بررسی و سنجش پرامپت در این گام هستید.")
+
+    # Persist the prompt in DB immediately so it is never lost
+    upsert_step_drafts(db, user_id, course_id, exercise_id, {str(step_number): clean_prompt})
+
+    bundle = get_step_execution_and_ground_truth(exercise_id, step_number)
+    if not bundle:
+        raise ValueError("گام یا تمرین مورد نظر یافت نشد.")
+
+    ai_cfg = resolve_user_ai_config(db, user_id)
+    grading_model = (
+        os.getenv("AVALAI_EXERCISE_GRADING_MODEL")
+        or app_settings.avalai_exercise_grading_model
+        or "gemini-flash-latest"
+    ).strip()
+
+    res = agent_service.run_and_evaluate_exercise_step(
+        exercise_title=bundle["exercise_title"],
+        step_number=step_number,
+        step_title=bundle["step_title"],
+        step_task_text=bundle["step_task_text"],
+        step_documents_text=bundle["step_documents_text"],
+        step_ground_truth=bundle["step_ground_truth"],
+        learner_prompt=clean_prompt,
+        api_key=ai_cfg["api_key"],
+        model=grading_model,
+    )
+
+    chk = models.ExerciseStepCheck(
+        user_id=user_id,
+        course_id=course_id,
+        exercise_id=exercise_id,
+        step_number=step_number,
+        attempt_number=used + 1,
+        prompt_text=clean_prompt,
+        ai_output=res["ai_output"],
+        match_score=res["match_score"],
+        verdict=res["verdict"],
+        evaluation_json=json.dumps(res["evaluation"], ensure_ascii=False),
+        model_used=res["model_used"],
+    )
+    db.add(chk)
+    db.commit()
+    db.refresh(chk)
+
+    all_checks = get_step_checks_map(db, user_id, course_id, exercise_id)
+    return {
+        "check": serialize_step_check(chk),
+        "step_state": all_checks.get(str(step_number), {}),
+        "step_checks": all_checks,
+    }

@@ -401,3 +401,41 @@ class ExerciseSubmission(Base):
     error_message = Column(Text, nullable=True)
     submitted_at = Column(DateTime, default=datetime.datetime.utcnow)
     graded_at = Column(DateTime, nullable=True)
+
+
+class ExerciseStepDraft(Base):
+    """
+    Persists a learner's per-step prompt draft in the database so answers
+    written at each step survive across devices and sessions.
+    """
+    __tablename__ = "exercise_step_drafts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
+    exercise_id = Column(String, index=True, nullable=False)
+    step_number = Column(Integer, nullable=False)
+    prompt_text = Column(Text, nullable=False, default="")
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+class ExerciseStepCheck(Base):
+    """
+    Records each per-step AI prompt execution and comparison against the
+    ground-truth workbook answer (strictly capped at 2 attempts per user per step).
+    """
+    __tablename__ = "exercise_step_checks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
+    exercise_id = Column(String, index=True, nullable=False)
+    step_number = Column(Integer, nullable=False)
+    attempt_number = Column(Integer, nullable=False, default=1)
+    prompt_text = Column(Text, nullable=False)
+    ai_output = Column(Text, nullable=False)
+    match_score = Column(Integer, nullable=False, default=0)
+    verdict = Column(String, nullable=False, default="تطابق نسبی")
+    evaluation_json = Column(Text, nullable=False, default="{}")
+    model_used = Column(String, nullable=False, default="gemini-flash-latest")
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)

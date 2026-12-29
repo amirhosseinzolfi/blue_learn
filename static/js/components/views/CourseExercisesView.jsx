@@ -2,7 +2,8 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
     const { useState, useEffect, useRef } = React;
     const {
         ChevronRight, ChevronLeft, Sparkles, CheckCircle, Loader2, Trophy, FileText, Target,
-        Award, Send, RefreshCw, Layers, Settings, ChevronDown, ChevronUp, Copy, X, BookOpen
+        Award, Send, RefreshCw, Layers, Settings, ChevronDown, ChevronUp, Copy, X, BookOpen,
+        Bot, Zap, Lock
     } = window.Icons;
 
     const [loading, setLoading] = useState(true);
@@ -21,6 +22,10 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
 
     // Learner answers: one prompt answer per step (1..4) + optional extra output/file
     const [stepPrompts, setStepPrompts] = useState({ '1': '', '2': '', '3': '', '4': '' });
+    const [stepChecks, setStepChecks] = useState({});
+    const [checkingStep, setCheckingStep] = useState(null);
+    const [draftSaveState, setDraftSaveState] = useState('idle'); // 'idle' | 'saving' | 'saved'
+    const [selectedAttemptByStep, setSelectedAttemptByStep] = useState({});
     const [extraNotes, setExtraNotes] = useState('');
     const [uploadedFileName, setUploadedFileName] = useState('');
     const [uploadedFileText, setUploadedFileText] = useState('');
@@ -30,6 +35,9 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
     const [justSubmittedNotice, setJustSubmittedNotice] = useState('');
     const [regrading, setRegrading] = useState(false);
     const answerFileRef = useRef(null);
+    const draftSaveTimerRef = useRef(null);
+    const stepPromptsRef = useRef(stepPrompts);
+    stepPromptsRef.current = stepPrompts;
 
     const loadExercises = async (overrideDept = null, silent = false) => {
         if (!silent) setLoading(true);
@@ -58,11 +66,35 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
     const activeEx = exercises.find(e => e.id === selectedExId) || exercises[0] || null;
     const latestSub = activeEx?.latest_submission || null;
 
-    // Fetch structured JSON for active exercise
+    // Load saved prompt drafts for each step when switching exercise
+    const draftKey = (exId, k) => `karansa_ex_${course?.id}_${exId}_step_${k}`;
+    const notesKey = (exId) => `karansa_ex_${course?.id}_${exId}_notes`;
+
+    const persistDraftsToDb = async (exId, promptsObj) => {
+        if (!course?.id || !exId) return;
+        setDraftSaveState('saving');
+        try {
+            await api.saveExerciseStepDrafts(course.id, exId, promptsObj);
+            setDraftSaveState('saved');
+        } catch {
+            setDraftSaveState('idle');
+        }
+    };
+
+    // Fetch structured JSON for active exercise (including DB-saved drafts & check history)
     useEffect(() => {
         let cancelled = false;
+        if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+        setJustSubmittedNotice('');
+        setUploadedFileName('');
+        setUploadedFileText('');
+        setActiveTab('overview');
+        setDraftSaveState('idle');
+        setSelectedAttemptByStep({});
+
         if (!course?.id || !activeEx?.id) {
             setDetail(null);
+            setStepChecks({});
             return;
         }
         setDetailLoading(true);
@@ -71,6 +103,29 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                 if (cancelled) return;
                 setDetail(res);
                 setOpenDocIndices({});
+                setStepChecks(res.step_checks || {});
+
+                const dbPrompts = res.saved_step_prompts || {};
+                const merged = { '1': '', '2': '', '3': '', '4': '' };
+                let hasLocalOnly = false;
+                ['1', '2', '3', '4'].forEach((k) => {
+                    const dbVal = (dbPrompts[k] || '').trim();
+                    const lsVal = (localStorage.getItem(draftKey(activeEx.id, k)) || localStorage.getItem(`kr-${activeEx.id}-w${k}`) || '').trim();
+                    if (dbVal) {
+                        merged[k] = dbPrompts[k];
+                    } else if (lsVal) {
+                        merged[k] = lsVal;
+                        hasLocalOnly = true;
+                    }
+                });
+                setStepPrompts(merged);
+                setExtraNotes(localStorage.getItem(notesKey(activeEx.id)) || '');
+                if (Object.values(merged).some(v => (v || '').trim().length > 0)) {
+                    setDraftSaveState('saved');
+                }
+                if (hasLocalOnly) {
+                    persistDraftsToDb(activeEx.id, merged);
+                }
             })
             .catch((err) => {
                 if (cancelled) return;
@@ -79,33 +134,60 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
             .finally(() => {
                 if (!cancelled) setDetailLoading(false);
             });
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+            if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+        };
     }, [course?.id, activeEx?.id]);
-
-    // Load saved prompt drafts for each step when switching exercise
-    const draftKey = (exId, k) => `karansa_ex_${course?.id}_${exId}_step_${k}`;
-    const notesKey = (exId) => `karansa_ex_${course?.id}_${exId}_notes`;
-
-    useEffect(() => {
-        setJustSubmittedNotice('');
-        setUploadedFileName('');
-        setUploadedFileText('');
-        setActiveTab('overview');
-        if (activeEx?.id) {
-            const loaded = { '1': '', '2': '', '3': '', '4': '' };
-            ['1', '2', '3', '4'].forEach((k) => {
-                loaded[k] = localStorage.getItem(draftKey(activeEx.id, k)) || localStorage.getItem(`kr-${activeEx.id}-w${k}`) || '';
-            });
-            setStepPrompts(loaded);
-            setExtraNotes(localStorage.getItem(notesKey(activeEx.id)) || '');
-        }
-    }, [activeEx?.id]);
 
     const updateStepPrompt = (stepNum, val) => {
         const k = String(stepNum);
-        setStepPrompts(prev => ({ ...prev, [k]: val }));
+        const nextPrompts = { ...stepPromptsRef.current, [k]: val };
+        setStepPrompts(nextPrompts);
         if (activeEx?.id) {
             try { localStorage.setItem(draftKey(activeEx.id, k), val); } catch {}
+            setDraftSaveState('saving');
+            if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+            const targetExId = activeEx.id;
+            draftSaveTimerRef.current = setTimeout(() => {
+                persistDraftsToDb(targetExId, stepPromptsRef.current);
+            }, 900);
+        }
+    };
+
+    const handleCheckStepPrompt = async (stepNumber) => {
+        const k = String(stepNumber);
+        const promptTxt = (stepPrompts[k] || '').trim();
+        if (!promptTxt) {
+            if (showToast) showToast('ابتدا متن پرامپت این گام را بنویسید.', 'error');
+            return;
+        }
+        const curState = stepChecks[k] || { used_attempts: 0, remaining_attempts: 2, history: [] };
+        if (curState.remaining_attempts <= 0) {
+            if (showToast) showToast('هر کاربر فقط ۲ بار در هر گام امکان سنجش پرامپت را دارد.', 'error');
+            return;
+        }
+        if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+        setCheckingStep(stepNumber);
+        try {
+            const res = await api.checkExerciseStepPrompt(course.id, activeEx.id, stepNumber, promptTxt);
+            if (res?.step_checks) {
+                setStepChecks(res.step_checks);
+            } else if (res?.step_state) {
+                setStepChecks(prev => ({ ...prev, [k]: res.step_state }));
+            }
+            if (res?.check?.attempt_number) {
+                setSelectedAttemptByStep(prev => ({ ...prev, [k]: res.check.attempt_number }));
+            }
+            setDraftSaveState('saved');
+            if (showToast) {
+                const rem = res?.step_state?.remaining_attempts ?? Math.max(0, curState.remaining_attempts - 1);
+                showToast(`پرامپت اجرا و با پاسخ واقعی مقایسه شد (${rem} فرصت دیگر در این گام باقی مانده است).`);
+            }
+        } catch (err) {
+            if (showToast) showToast(err?.response?.data?.detail || 'خطا در بررسی و سنجش پرامپت', 'error');
+        } finally {
+            setCheckingStep(null);
         }
     };
 
@@ -752,69 +834,238 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                                     )}
 
                                     {/* Prompt Input Box as Answer for this Step */}
-                                    <div className="rounded-2xl bg-dark/70 border border-emerald-500/30 p-5 space-y-3">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <label className="text-sm font-extrabold text-white flex items-center gap-2">
-                                                <Sparkles size={16} className="text-emerald-400" />
-                                                <span>متن پرامپت شما (پاسخ این گام)</span>
-                                            </label>
-                                            {promptVal.trim() && (
-                                                <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1">
-                                                    <CheckCircle size={12} /> ذخیره خودکار پیش‌نویس
-                                                </span>
-                                            )}
-                                        </div>
+                                    {(() => {
+                                        const stepKey = String(st.step);
+                                        const stepCheckState = stepChecks[stepKey] || { used_attempts: 0, max_attempts: 2, remaining_attempts: 2, history: [] };
+                                        const checkHistory = stepCheckState.history || [];
+                                        const remainingChecks = stepCheckState.remaining_attempts ?? Math.max(0, 2 - checkHistory.length);
+                                        const isCheckingThis = checkingStep === st.step;
+                                        const selectedAttemptNo = selectedAttemptByStep[stepKey] || (checkHistory.length > 0 ? checkHistory[checkHistory.length - 1].attempt_number : null);
+                                        const activeCheck = checkHistory.find(h => h.attempt_number === selectedAttemptNo) || checkHistory[checkHistory.length - 1] || null;
+                                        const renderMd = (md) => {
+                                            try {
+                                                return window.marked ? window.marked.parse(md || '') : (md || '');
+                                            } catch {
+                                                return md || '';
+                                            }
+                                        };
 
-                                        <textarea
-                                            rows={6}
-                                            value={promptVal}
-                                            onChange={(e) => updateStepPrompt(st.step, e.target.value)}
-                                            placeholder={`پرامپتی که برای حل «${st.nav_subtitle || st.title}» طراحی کرده‌اید اینجا بنویسید...`}
-                                            className="w-full bg-dark-lighter border border-white/10 focus:border-emerald-400 rounded-2xl px-4 py-3 text-xs md:text-sm text-slate-100 leading-relaxed focus:outline-none resize-y"
-                                        />
+                                        return (
+                                            <div className="space-y-4">
+                                                <div className="rounded-2xl bg-dark/70 border border-emerald-500/30 p-5 space-y-3">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <label className="text-sm font-extrabold text-white flex items-center gap-2">
+                                                            <Sparkles size={16} className="text-emerald-400" />
+                                                            <span>متن پرامپت شما (پاسخ این گام)</span>
+                                                        </label>
+                                                        <div className="flex items-center gap-2.5">
+                                                            {draftSaveState === 'saving' ? (
+                                                                <span className="text-[11px] font-bold text-cyan-300 flex items-center gap-1">
+                                                                    <Loader2 size={12} className="animate-spin" /> در حال ذخیره در دیتابیس...
+                                                                </span>
+                                                            ) : (promptVal.trim() || draftSaveState === 'saved') ? (
+                                                                <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1">
+                                                                    <CheckCircle size={12} /> ذخیره‌شده در دیتابیس
+                                                                </span>
+                                                            ) : null}
+                                                        </div>
+                                                    </div>
 
-                                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                                            <button
-                                                type="button"
-                                                onClick={() => copyStepWithDocs(st)}
-                                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-bold text-slate-200 transition-all"
-                                            >
-                                                <Copy size={14} className="text-primary" />
-                                                <span>کپی پرامپت همراه با متن مدارک این گام</span>
-                                            </button>
+                                                    <textarea
+                                                        rows={6}
+                                                        value={promptVal}
+                                                        onChange={(e) => updateStepPrompt(st.step, e.target.value)}
+                                                        onBlur={() => {
+                                                            if (activeEx?.id) persistDraftsToDb(activeEx.id, stepPromptsRef.current);
+                                                        }}
+                                                        placeholder={`پرامپتی که برای حل «${st.nav_subtitle || st.title}» طراحی کرده‌اید اینجا بنویسید...`}
+                                                        className="w-full bg-dark-lighter border border-white/10 focus:border-emerald-400 rounded-2xl px-4 py-3 text-xs md:text-sm text-slate-100 leading-relaxed focus:outline-none resize-y"
+                                                    />
 
-                                            <div className="flex items-center gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setActiveTab(prevStep ? `step-${prevStep.step}` : 'overview')}
-                                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs font-bold text-slate-300"
-                                                >
-                                                    <ChevronRight size={14} />
-                                                    <span>{prevStep ? prevStep.tab_label : 'پرونده و مدارک'}</span>
-                                                </button>
+                                                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <button
+                                                                type="button"
+                                                                disabled={!promptVal.trim() || remainingChecks <= 0 || isCheckingThis || checkingStep !== null}
+                                                                onClick={() => handleCheckStepPrompt(st.step)}
+                                                                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all border ${
+                                                                    remainingChecks <= 0
+                                                                        ? 'bg-white/[0.03] border-white/10 text-slate-400 cursor-not-allowed'
+                                                                        : 'bg-gradient-to-l from-indigo-500/25 to-purple-500/25 hover:from-indigo-500/35 hover:to-purple-500/35 border-indigo-400/40 text-indigo-100 shadow-md disabled:opacity-45'
+                                                                }`}
+                                                            >
+                                                                {isCheckingThis ? (
+                                                                    <Loader2 size={14} className="animate-spin text-indigo-300" />
+                                                                ) : remainingChecks <= 0 ? (
+                                                                    <Lock size={14} className="text-slate-400" />
+                                                                ) : (
+                                                                    <Zap size={14} className="text-amber-300" />
+                                                                )}
+                                                                <span>
+                                                                    {isCheckingThis
+                                                                        ? 'در حال اجرا و مقایسه با پاسخ واقعی...'
+                                                                        : remainingChecks <= 0
+                                                                            ? 'سنجش این گام تکمیل شد (۰ از ۲)'
+                                                                            : `سنجش پرامپت و مقایسه با پاسخ واقعی (${remainingChecks} از ۲)`}
+                                                                </span>
+                                                            </button>
 
-                                                {nextStep ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setActiveTab(`step-${nextStep.step}`)}
-                                                        className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-primary hover:brightness-110 text-xs font-extrabold text-white shadow-md transition-all"
-                                                    >
-                                                        <span>گام بعدی: {nextStep.tab_label}</span>
-                                                        <ChevronLeft size={14} />
-                                                    </button>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setActiveTab('submit')}
-                                                        className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-l from-emerald-500 to-teal-500 hover:brightness-110 text-xs font-extrabold text-white shadow-md transition-all"
-                                                    >
-                                                        <span>رفتن به ارسال نهایی</span>
-                                                        <ChevronLeft size={14} />
-                                                    </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => copyStepWithDocs(st)}
+                                                                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-bold text-slate-200 transition-all"
+                                                            >
+                                                                <Copy size={14} className="text-primary" />
+                                                                <span>کپی پرامپت + مدارک</span>
+                                                            </button>
+                                                        </div>
+
+                                                        <div className="flex items-center gap-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setActiveTab(prevStep ? `step-${prevStep.step}` : 'overview')}
+                                                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs font-bold text-slate-300"
+                                                            >
+                                                                <ChevronRight size={14} />
+                                                                <span>{prevStep ? prevStep.tab_label : 'پرونده و مدارک'}</span>
+                                                            </button>
+
+                                                            {nextStep ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setActiveTab(`step-${nextStep.step}`)}
+                                                                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-primary hover:brightness-110 text-xs font-extrabold text-white shadow-md transition-all"
+                                                                >
+                                                                    <span>گام بعدی: {nextStep.tab_label}</span>
+                                                                    <ChevronLeft size={14} />
+                                                                </button>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setActiveTab('submit')}
+                                                                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-l from-emerald-500 to-teal-500 hover:brightness-110 text-xs font-extrabold text-white shadow-md transition-all"
+                                                                >
+                                                                    <span>رفتن به ارسال نهایی</span>
+                                                                    <ChevronLeft size={14} />
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Per-Step AI Output & Ground-Truth Comparison Result */}
+                                                {activeCheck && (
+                                                    <div className="rounded-3xl bg-dark/80 border border-indigo-500/30 p-5 md:p-6 space-y-5 shadow-xl">
+                                                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-white/[0.07]">
+                                                            <div className="flex items-center gap-3">
+                                                                <div className={`w-12 h-12 rounded-2xl border flex flex-col items-center justify-center shrink-0 ${
+                                                                    activeCheck.match_score >= 85
+                                                                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                                                        : activeCheck.match_score >= 55
+                                                                            ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                                                                            : 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                                                                }`}>
+                                                                    <span className="text-base font-black leading-none">{activeCheck.match_score}%</span>
+                                                                    <span className="text-[9px] mt-0.5">تطابق</span>
+                                                                </div>
+                                                                <div>
+                                                                    <div className="flex flex-wrap items-center gap-2">
+                                                                        <span className="text-sm font-black text-white">نتیجه سنجش پرامپت (نوبت {activeCheck.attempt_number} از ۲)</span>
+                                                                        <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg border ${
+                                                                            activeCheck.match_score >= 85
+                                                                                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                                                                                : activeCheck.match_score >= 55
+                                                                                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-200'
+                                                                                    : 'bg-rose-500/15 border-rose-500/30 text-rose-200'
+                                                                        }`}>
+                                                                            {activeCheck.verdict}
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="text-[11px] text-slate-400 mt-0.5">
+                                                                        ارزیابی با مدل <span dir="ltr" className="text-indigo-300 font-mono">{activeCheck.model_used || 'gemini-flash-latest'}</span> در برابر پاسخ مرجع مسئله
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+
+                                                            {checkHistory.length > 1 && (
+                                                                <div className="flex items-center gap-1.5 bg-white/[0.04] p-1 rounded-xl border border-white/[0.06]">
+                                                                    {checkHistory.map((item) => (
+                                                                        <button
+                                                                            key={item.id || item.attempt_number}
+                                                                            type="button"
+                                                                            onClick={() => setSelectedAttemptByStep(prev => ({ ...prev, [stepKey]: item.attempt_number }))}
+                                                                            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                                                                                activeCheck.attempt_number === item.attempt_number
+                                                                                    ? 'bg-indigo-500 text-white shadow'
+                                                                                    : 'text-slate-400 hover:text-white'
+                                                                            }`}
+                                                                        >
+                                                                            نوبت {item.attempt_number} ({item.match_score}%)
+                                                                        </button>
+                                                                    ))}
+                                                                </div>
+                                                            )}
+                                                        </div>
+
+                                                        {activeCheck.comparison_summary && (
+                                                            <p className="text-xs md:text-sm text-slate-200 leading-relaxed">
+                                                                {activeCheck.comparison_summary}
+                                                            </p>
+                                                        )}
+
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                                                            {activeCheck.matched_points?.length > 0 && (
+                                                                <div className="rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20 p-4 space-y-2">
+                                                                    <div className="text-xs font-extrabold text-emerald-300">موارد منطبق با پاسخ واقعی</div>
+                                                                    <ul className="space-y-1.5">
+                                                                        {activeCheck.matched_points.map((pt, i) => (
+                                                                            <li key={i} className="flex items-start gap-2 text-xs text-slate-200 leading-relaxed">
+                                                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
+                                                                                <span>{pt}</span>
+                                                                            </li>
+                                                                        ))}
+                                                                    </ul>
+                                                                </div>
+                                                            )}
+
+                                                            {activeCheck.missing_or_wrong_points?.length > 0 && (
+                                                                <div className="rounded-2xl bg-rose-500/[0.06] border border-rose-500/20 p-4 space-y-2">
+                                                                    <div className="text-xs font-extrabold text-rose-300">موارد جاافتاده یا نیازمند اصلاح</div>
+                                                                    <ul className="space-y-1.5">
+                                                                        {activeCheck.missing_or_wrong_points.map((pt, i) => (
+                                                                            <li key={i} className="flex items-start gap-2 text-xs text-slate-200 leading-relaxed">
+                                                                                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 mt-1.5 shrink-0" />
+                                                                                <span>{pt}</span>
+                                                                            </li>
+                                                                        ))}
+                                                                    </ul>
+                                                                </div>
+                                                            )}
+                                                        </div>
+
+                                                        {activeCheck.prompt_improvement_tip && (
+                                                            <div className="rounded-2xl bg-amber-500/[0.07] border border-amber-500/25 px-4 py-3 text-xs text-amber-100 leading-relaxed">
+                                                                <strong className="text-amber-300">راهنمای بهبود پرامپت: </strong>
+                                                                {activeCheck.prompt_improvement_tip}
+                                                            </div>
+                                                        )}
+
+                                                        <div className="rounded-2xl bg-black/30 border border-white/[0.08] p-4 space-y-2.5">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="text-xs font-extrabold text-cyan-300 flex items-center gap-2">
+                                                                    <Bot size={15} /> خروجی تولیدشده توسط هوش مصنوعی برای پرامپت شما
+                                                                </span>
+                                                            </div>
+                                                            <div
+                                                                className="prose prose-sm prose-invert prose-purple max-w-none text-xs md:text-sm text-slate-200 max-h-96 overflow-y-auto pr-1"
+                                                                dangerouslySetInnerHTML={{ __html: renderMd(activeCheck.ai_output) }}
+                                                            />
+                                                        </div>
+                                                    </div>
                                                 )}
                                             </div>
-                                        </div>
-                                    </div>
+                                        );
+                                    })()}
                                 </div>
                             );
                         })()}

@@ -498,6 +498,52 @@ def run_migrations():
             except Exception:
                 pass
 
+            # Per-step persisted prompt drafts
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS exercise_step_drafts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    course_id INTEGER NOT NULL,
+                    exercise_id VARCHAR NOT NULL,
+                    step_number INTEGER NOT NULL,
+                    prompt_text TEXT NOT NULL DEFAULT '',
+                    updated_at DATETIME
+                )
+            """))
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_step_drafts_user_id ON exercise_step_drafts (user_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_step_drafts_course_id ON exercise_step_drafts (course_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_step_drafts_exercise_id ON exercise_step_drafts (exercise_id)"))
+                conn.commit()
+            except Exception:
+                pass
+
+            # Per-step AI prompt check & ground-truth comparison (max 2 per step)
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS exercise_step_checks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    course_id INTEGER NOT NULL,
+                    exercise_id VARCHAR NOT NULL,
+                    step_number INTEGER NOT NULL,
+                    attempt_number INTEGER NOT NULL DEFAULT 1,
+                    prompt_text TEXT NOT NULL,
+                    ai_output TEXT NOT NULL,
+                    match_score INTEGER NOT NULL DEFAULT 0,
+                    verdict VARCHAR NOT NULL DEFAULT 'تطابق نسبی',
+                    evaluation_json TEXT NOT NULL DEFAULT '{}',
+                    model_used VARCHAR NOT NULL DEFAULT 'gemini-flash-latest',
+                    created_at DATETIME
+                )
+            """))
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_step_checks_user_id ON exercise_step_checks (user_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_step_checks_course_id ON exercise_step_checks (course_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_step_checks_exercise_id ON exercise_step_checks (exercise_id)"))
+                conn.commit()
+            except Exception:
+                pass
+
             # Seed default user amir and assign existing orphaned records to him
             res = conn.execute(text("SELECT id FROM users WHERE username = 'amir'")).fetchone()
             if not res:

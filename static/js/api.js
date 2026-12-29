@@ -256,6 +256,10 @@ const api = {
     },
     submitCourseExercise: (courseId, exerciseId, payload) =>
         api.post(`/courses/${courseId}/exercises/${exerciseId}/submit`, payload),
+    saveExerciseStepDrafts: (courseId, exerciseId, stepPrompts) =>
+        api.put(`/courses/${courseId}/exercises/${exerciseId}/drafts`, { step_prompts: stepPrompts }),
+    checkExerciseStepPrompt: (courseId, exerciseId, stepNumber, promptText) =>
+        api.post(`/courses/${courseId}/exercises/${exerciseId}/steps/${stepNumber}/check`, { prompt_text: promptText }),
     parseExerciseAnswerFile: (courseId, file) => {
         const fd = new FormData();
         fd.append('file', file);

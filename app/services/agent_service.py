@@ -25,6 +25,7 @@ from app.schemas import (
     SessionQuizSchema,
     SourceCourseGenerationSchema,
     ExerciseGradingSchema,
+    ExerciseStepCheckGradingSchema,
 )
 from app.services.source_ingestion_service import ensure_full_chunk_coverage
 
@@ -1703,4 +1704,124 @@ def grade_department_exercise(
     logger.log_success(f"Graded exercise '{exercise_title}' -> {out['score_percent']}%")
     logger.log_process_end("Enterprise Exercise Grading", time.time() - start_time)
     return out
+
+
+def run_and_evaluate_exercise_step(
+    exercise_title: str,
+    step_number: int,
+    step_title: str,
+    step_task_text: str,
+    step_documents_text: str,
+    step_ground_truth: str,
+    learner_prompt: str,
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    1) Executes the learner's prompt directly on the case-study documents using gemini-flash-latest
+       so they can inspect the real AI output produced by their prompt.
+    2) Compares that AI output (+ the prompt) against the step's official ground-truth answer
+       and verification checks extracted from the exercise HTML workbook.
+    """
+    start_time = time.time()
+    resolved_model = (
+        model
+        or os.getenv("AVALAI_EXERCISE_GRADING_MODEL")
+        or settings.avalai_exercise_grading_model
+        or "gemini-flash-latest"
+    ).strip()
+
+    logger.log_process_start(
+        "Exercise Step Prompt Check",
+        f"Executing & comparing step {step_number} of '{exercise_title}' via {resolved_model}",
+    )
+
+    clean_prompt = (learner_prompt or "").strip()
+    if not clean_prompt:
+        raise ValueError("متن پرامپت برای بررسی خالی است.")
+
+    # Step 1: Execute learner prompt faithfully on the case documents
+    exec_llm = ChatOpenAI(
+        model=resolved_model,
+        api_key=_resolve_api_key(api_key),
+        base_url=_resolve_base_url(),
+        temperature=0.3,
+    )
+    exec_user_prompt = (
+        f"Exercise: {exercise_title}\n"
+        f"Step {step_number}: {step_title}\n\n"
+        f"=== Case-Study Documents ===\n{step_documents_text}\n\n"
+        f"=== Learner Prompt ===\n{clean_prompt}"
+    )
+    exec_msg = exec_llm.invoke([
+        SystemMessage(content=prompts.EXERCISE_STEP_EXECUTION_SYSTEM_PROMPT),
+        HumanMessage(content=exec_user_prompt),
+    ])
+    ai_output = (getattr(exec_msg, "content", None) or "").strip()
+    if not ai_output:
+        raise ValueError("هوش مصنوعی پاسخی برای این پرامپت برنگرداند؛ لطفاً دوباره تلاش کنید.")
+
+    logger.log_ai_call(
+        step_name=f"Exercise Step {step_number} Execution",
+        model_name=_get_model_name(exec_llm),
+        system_prompt=prompts.EXERCISE_STEP_EXECUTION_SYSTEM_PROMPT[:1500],
+        user_input=clean_prompt[:1500],
+        result=ai_output[:2000],
+    )
+
+    # Step 2: Evaluate & compare AI output against official step answer
+    cmp_llm = ChatOpenAI(
+        model=resolved_model,
+        api_key=_resolve_api_key(api_key),
+        base_url=_resolve_base_url(),
+        temperature=0.2,
+    )
+    structured_cmp = cmp_llm.with_structured_output(ExerciseStepCheckGradingSchema, method="function_calling")
+    cmp_system_prompt = prompts.EXERCISE_STEP_COMPARE_SYSTEM_PROMPT.format(
+        step_ground_truth=step_ground_truth or "Not provided"
+    )
+    cmp_user_prompt = (
+        f"Exercise: {exercise_title}\n"
+        f"Step {step_number}: {step_title}\n"
+        f"Step Objective / Task: {step_task_text}\n\n"
+        f"=== Learner Prompt ===\n{clean_prompt}\n\n"
+        f"=== AI Output Produced From Learner Prompt ===\n{ai_output[:14000]}"
+    )
+    cmp_result: ExerciseStepCheckGradingSchema = structured_cmp.invoke([
+        SystemMessage(content=cmp_system_prompt),
+        HumanMessage(content=cmp_user_prompt),
+    ])
+
+    logger.log_ai_call(
+        step_name=f"Exercise Step {step_number} Comparison",
+        model_name=_get_model_name(cmp_llm),
+        system_prompt=cmp_system_prompt[:2000],
+        user_input=cmp_user_prompt[:2000],
+        result=cmp_result.model_dump_json(indent=2) if cmp_result else "None",
+    )
+
+    raw_eval = cmp_result.model_dump() if cmp_result else {}
+    match_score = max(0, min(100, int(raw_eval.get("match_score", 0))))
+    verdict = (raw_eval.get("verdict") or "").strip()
+    if verdict not in {"تطابق کامل", "تطابق نسبی", "نیاز به اصلاح"}:
+        verdict = "تطابق کامل" if match_score >= 85 else ("تطابق نسبی" if match_score >= 55 else "نیاز به اصلاح")
+
+    evaluation = {
+        "match_score": match_score,
+        "verdict": verdict,
+        "comparison_summary": (raw_eval.get("comparison_summary") or "").strip(),
+        "matched_points": [str(x).strip() for x in (raw_eval.get("matched_points") or []) if str(x).strip()][:5],
+        "missing_or_wrong_points": [str(x).strip() for x in (raw_eval.get("missing_or_wrong_points") or []) if str(x).strip()][:5],
+        "prompt_improvement_tip": (raw_eval.get("prompt_improvement_tip") or "").strip(),
+    }
+
+    logger.log_success(f"Step {step_number} check for '{exercise_title}' -> {match_score}% ({verdict})")
+    logger.log_process_end("Exercise Step Prompt Check", time.time() - start_time)
+    return {
+        "ai_output": ai_output,
+        "model_used": resolved_model,
+        "match_score": match_score,
+        "verdict": verdict,
+        "evaluation": evaluation,
+    }
 

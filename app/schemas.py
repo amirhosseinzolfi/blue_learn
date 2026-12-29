@@ -511,3 +511,23 @@ class ExerciseSubmitRequest(BaseModel):
     self_check_summary: Optional[Dict[str, Any]] = Field(default_factory=dict)
     manual_minutes: Optional[int] = None
     spent_seconds: Optional[int] = 0
+
+
+class ExerciseStepDraftSaveRequest(BaseModel):
+    """Persists per-step prompt drafts written by the learner."""
+    step_prompts: Dict[str, str] = Field(default_factory=dict)
+
+
+class ExerciseStepCheckRequest(BaseModel):
+    """Runs the learner's prompt on step documents and compares with ground truth."""
+    prompt_text: str = Field(..., min_length=1)
+
+
+class ExerciseStepCheckGradingSchema(BaseModel):
+    """Structured comparison between AI output (from learner prompt) and official step answer."""
+    match_score: int = Field(..., ge=0, le=100, description="0 to 100 match percentage between AI output and real answer.")
+    verdict: str = Field(..., description="One of: تطابق کامل, تطابق نسبی, نیاز به اصلاح")
+    comparison_summary: str = Field(..., description="2-3 concise sentences in Persian comparing AI output with the official answer.")
+    matched_points: List[str] = Field(default_factory=list, description="2-5 concise Persian bullet items achieved accurately.")
+    missing_or_wrong_points: List[str] = Field(default_factory=list, description="1-5 concise Persian items missing, wrong, or overlooked compared to real answer.")
+    prompt_improvement_tip: str = Field(..., description="1-2 actionable Persian hints explaining how to refine the prompt next.")

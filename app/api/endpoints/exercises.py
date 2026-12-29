@@ -7,20 +7,29 @@ from sqlalchemy.orm import Session
 
 from app import database, models
 from app.api.endpoints.auth import get_current_user, is_amir_user
-from app.schemas import ExerciseSubmitRequest
+from app.schemas import (
+    ExerciseStepCheckRequest,
+    ExerciseStepDraftSaveRequest,
+    ExerciseSubmitRequest,
+)
 from app.services.exercise_service import (
     ENTERPRISE_EXERCISES,
+    MAX_STEP_CHECKS,
     build_exercise_zip_bytes,
+    execute_and_record_step_check,
     extract_answer_file_text,
     get_exercise_client_summary,
     get_exercise_detail,
     get_exercise_file_bytes,
     get_exercise_meta,
     get_exercises_for_department,
+    get_step_checks_map,
+    get_step_drafts_map,
     is_enterprise_ai_course,
     load_exercise_html,
     run_exercise_grading_background_task,
     serialize_submission,
+    upsert_step_drafts,
 )
 
 router = APIRouter()
@@ -173,7 +182,81 @@ def get_exercise_detail_endpoint(
     detail = get_exercise_detail(exercise_id)
     if not detail:
         raise HTTPException(status_code=404, detail="تمرین یافت نشد.")
-    return detail
+
+    saved_prompts = get_step_drafts_map(db, current_user.id, course_id, exercise_id)
+    step_checks = get_step_checks_map(
+        db,
+        current_user.id,
+        course_id,
+        exercise_id,
+        steps_count=len(detail.get("steps") or []) or 4,
+    )
+    return {
+        **detail,
+        "saved_step_prompts": saved_prompts,
+        "step_checks": step_checks,
+        "max_step_checks": MAX_STEP_CHECKS,
+    }
+
+
+@router.put("/courses/{course_id}/exercises/{exercise_id}/drafts")
+def save_exercise_step_drafts(
+    course_id: int,
+    exercise_id: str,
+    payload: ExerciseStepDraftSaveRequest,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Persists the learner's per-step prompts in the database at every stage."""
+    _get_authorized_enterprise_course(db, course_id, current_user)
+    user_dept = _get_user_department(db, current_user.id)
+    if not _can_access_exercise(exercise_id, user_dept, _can_browse_all_departments(current_user)):
+        raise HTTPException(status_code=403, detail="این تمرین مربوط به دپارتمان شما نیست.")
+    if not get_exercise_meta(exercise_id):
+        raise HTTPException(status_code=404, detail="تمرین یافت نشد.")
+
+    saved = upsert_step_drafts(db, current_user.id, course_id, exercise_id, payload.step_prompts)
+    return {"saved_step_prompts": saved}
+
+
+@router.post("/courses/{course_id}/exercises/{exercise_id}/steps/{step_number}/check")
+def check_exercise_step_prompt(
+    course_id: int,
+    exercise_id: str,
+    step_number: int,
+    payload: ExerciseStepCheckRequest,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """
+    Executes the learner's prompt for `step_number` using gemini-flash-latest on the
+    case-study documents, compares the resulting AI answer against the official step
+    ground truth from the workbook, and enforces a strict limit of 2 checks per step.
+    """
+    _get_authorized_enterprise_course(db, course_id, current_user)
+    user_dept = _get_user_department(db, current_user.id)
+    if not _can_access_exercise(exercise_id, user_dept, _can_browse_all_departments(current_user)):
+        raise HTTPException(status_code=403, detail="این تمرین مربوط به دپارتمان شما نیست.")
+
+    if step_number < 1 or step_number > 10 or not get_exercise_meta(exercise_id):
+        raise HTTPException(status_code=404, detail="گام یا تمرین مورد نظر یافت نشد.")
+
+    try:
+        res = execute_and_record_step_check(
+            db=db,
+            user_id=current_user.id,
+            course_id=course_id,
+            exercise_id=exercise_id,
+            step_number=step_number,
+            prompt_text=payload.prompt_text,
+        )
+        return res
+    except PermissionError as pe:
+        raise HTTPException(status_code=400, detail=str(pe))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"خطا در بررسی و سنجش پرامپت: {str(exc)}")
 
 
 @router.get("/courses/{course_id}/exercises/{exercise_id}/files/{file_idx}")
@@ -269,6 +352,9 @@ def submit_course_exercise(
         "manual_minutes": payload.manual_minutes,
         "spent_seconds": int(payload.spent_seconds or 0),
     }
+
+    if step_prompts:
+        upsert_step_drafts(db, current_user.id, course.id, exercise_id, step_prompts)
 
     dept_label = user_dept or "عمومی"
     sub = models.ExerciseSubmission(
