@@ -34,7 +34,7 @@ from app.services.source_ingestion_service import ensure_full_chunk_coverage
 # ==========================================
 
 DEFAULT_CONTENT_MODEL   = os.getenv("AVALAI_CONTENT_MODEL", "gemini-flash-lite-latest")
-DEFAULT_QUIZ_MODEL      = os.getenv("AVALAI_QUIZ_MODEL", "gemini-flash-latest")
+DEFAULT_QUIZ_MODEL      = os.getenv("AVALAI_QUIZ_MODEL", "gemini-flash-lite-latest")
 DEFAULT_COACH_MODEL     = os.getenv("AVALAI_COACH_MODEL", "gemini-flash-lite-latest")
 DEFAULT_KNOWLEDGE_MODEL = os.getenv("AVALAI_KNOWLEDGE_MODEL", "gemini-flash-lite-latest")
 DEFAULT_IMAGE_MODEL     = os.getenv("AVALAI_IMAGE_MODEL", "gemini-flash-lite-latest")
@@ -1376,7 +1376,7 @@ def generate_session_quiz(
 ) -> List[Dict[str, Any]]:
     """
     Generates a structured multiple-choice quiz grounded in the session's content.
-    Uses dedicated `gemini-flash-latest` (or AVALAI_QUIZ_MODEL) at low temperature
+    Uses dedicated `gemini-flash-lite-latest` (or AVALAI_QUIZ_MODEL) at low temperature
     and validates option integrity without placeholder padding.
     """
     num_questions = max(3, min(10, int(num_questions or 5)))
@@ -1384,7 +1384,7 @@ def generate_session_quiz(
         quiz_model
         or os.getenv("AVALAI_QUIZ_MODEL")
         or settings.avalai_quiz_model
-        or "gemini-flash-latest"
+        or "gemini-flash-lite-latest"
     ).strip()
     logger.log_process_start("Session Quiz Generation", f"Generating {num_questions} MCQs for '{session_title}' via {resolved_model}")
     start_time = time.time()

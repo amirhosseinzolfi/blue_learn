@@ -151,7 +151,7 @@ def generate_item_quiz(
         quiz_model = (
             os.getenv("AVALAI_QUIZ_MODEL")
             or app_settings.avalai_quiz_model
-            or "gemini-flash-latest"
+            or "gemini-flash-lite-latest"
         ).strip()
         try:
             questions = agent_service.generate_session_quiz(
