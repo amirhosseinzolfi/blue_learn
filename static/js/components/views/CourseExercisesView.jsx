@@ -70,7 +70,7 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
             .then((res) => {
                 if (cancelled) return;
                 setDetail(res);
-                setOpenDocIndices({ 0: true });
+                setOpenDocIndices({});
             })
             .catch((err) => {
                 if (cancelled) return;
