@@ -133,6 +133,7 @@ ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
 ]
 
 _EXERCISE_BY_ID: Dict[str, Dict[str, Any]] = {ex["id"]: ex for ex in ENTERPRISE_EXERCISES}
+_DEFAULT_GENERAL_EXERCISE_ID = "14-Group-Trip-Everyone"
 
 _DEPARTMENT_ALIASES: Dict[str, str] = {
     "فنی و R&D": "فنی و تحقیق و توسعه",
@@ -184,16 +185,19 @@ def normalize_department_name(department: Optional[str]) -> str:
 def get_exercises_for_department(department: Optional[str]) -> Dict[str, Any]:
     """
     Resolves which exercise(s) belong to the given Karansa department.
+    Users without a department (or not matching any specific department)
+    receive the general exercise (`14-Group-Trip-Everyone`).
     """
     raw = (department or "").strip()
     norm = normalize_department_name(raw)
+    general_ex = _EXERCISE_BY_ID.get(_DEFAULT_GENERAL_EXERCISE_ID)
 
     if not norm:
         return {
-            "department": "",
+            "department": "عمومی (بدون دپارتمان)",
             "has_department": False,
             "is_management_fallback": False,
-            "exercises": [],
+            "exercises": [general_ex] if general_ex else [],
         }
 
     # Legacy combined "فروش و CRM"
@@ -208,6 +212,13 @@ def get_exercises_for_department(department: Optional[str]) -> Dict[str, Any]:
 
     # Standard 1-to-1 department match (including "مدیریت" -> 14-Group-Trip-Everyone)
     matched = [ex for ex in ENTERPRISE_EXERCISES if norm in ex["departments"]]
+    if not matched and general_ex:
+        return {
+            "department": raw,
+            "has_department": False,
+            "is_management_fallback": False,
+            "exercises": [general_ex],
+        }
     return {
         "department": raw,
         "has_department": True,

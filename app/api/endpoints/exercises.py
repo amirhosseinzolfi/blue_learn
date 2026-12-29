@@ -270,7 +270,7 @@ def submit_course_exercise(
         "spent_seconds": int(payload.spent_seconds or 0),
     }
 
-    dept_label = user_dept or (meta["departments"][0] if meta.get("departments") else "")
+    dept_label = user_dept or "عمومی"
     sub = models.ExerciseSubmission(
         user_id=current_user.id,
         course_id=course.id,

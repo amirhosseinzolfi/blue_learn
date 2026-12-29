@@ -334,7 +334,7 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                                     className="bg-dark-lightest/90 border border-primary/30 text-slate-200 text-xs font-bold rounded-xl px-3 py-2 focus:outline-none focus:border-primary"
                                 >
                                     <option value="">دپارتمان من ({data.user_department || 'تعیین‌نشده'})</option>
-                                    <option value="__ALL__">همه تمرین‌ها (۱۳ تمرین)</option>
+                                    <option value="__ALL__">همه تمرین‌ها (۱۱ تمرین)</option>
                                     {(data.available_departments || []).map(d => (
                                         <option key={d} value={d}>{d}</option>
                                     ))}
@@ -391,8 +391,27 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                 </div>
             </div>
 
-            {/* No Department State */}
-            {!data?.has_department && (
+            {/* No Department Info / General Exercise Banner */}
+            {!data?.has_department && exercises.length > 0 && (
+                <div className="px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                        <Settings size={16} className="text-amber-300 shrink-0" />
+                        <span>
+                            هنوز دپارتمانی برای شما ثبت نشده است؛ بنابراین <strong>تمرین عمومی</strong> برای شما نمایش داده شده است.
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        className="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-200 font-bold text-[11px] transition-all shrink-0"
+                    >
+                        انتخاب دپارتمان در تنظیمات
+                    </button>
+                </div>
+            )}
+
+            {/* Empty Fallback if no exercise exists */}
+            {!data?.has_department && exercises.length === 0 && (
                 <div className="bg-dark-lighter/80 border border-amber-500/30 rounded-3xl p-8 text-center flex flex-col items-center gap-3">
                     <Settings size={28} className="text-amber-300" />
                     <h3 className="text-base font-extrabold text-white">دپارتمان شما هنوز انتخاب نشده است</h3>
@@ -406,13 +425,6 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                     >
                         انتخاب دپارتمان در تنظیمات
                     </button>
-                </div>
-            )}
-
-            {data?.is_management_fallback && (
-                <div className="px-4 py-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 text-xs text-indigo-200 flex items-center gap-2.5">
-                    <Layers size={16} className="text-indigo-400 shrink-0" />
-                    <span>تمرین‌های تحلیلی کلیدی زیرمجموعه‌ها (جریان نقدی، ارزیابی عملکرد و داشبورد انبار) برای دپارتمان <strong>مدیریت</strong> نمایش داده شده است.</span>
                 </div>
             )}
 
