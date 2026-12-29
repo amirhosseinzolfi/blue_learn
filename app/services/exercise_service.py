@@ -909,7 +909,7 @@ def get_step_execution_and_ground_truth(exercise_id: str, step_number: int) -> O
             if doc_i < len(files) and files[doc_i].get("late"):
                 late_doc_step[doc_i] = s_idx
 
-    # Build documents text available up to this step
+    # Build neutral file attachments without leaking step roles/objectives
     doc_sections: List[str] = []
     for idx, fobj in enumerate(parsed.get("files") or []):
         is_late = bool(fobj.get("late"))
@@ -919,9 +919,8 @@ def get_step_execution_and_ground_truth(exercise_id: str, step_number: int) -> O
         txt = (fobj.get("t") or "").strip()
         if not txt:
             continue
-        role_tag = "مدرک اصلی این گام" if idx in step_doc_indices else "مدرک پرونده / مراحل قبل"
         heading = fobj.get("h") or fobj.get("n") or f"Doc {idx}"
-        doc_sections.append(f"--- [{role_tag}] {heading} ({fobj.get('n', '')}) ---\n{txt}")
+        doc_sections.append(f"=== فایل: {heading} ({fobj.get('n', '')}) ===\n{txt}")
 
     step_documents_text = "\n\n".join(doc_sections)
     if len(step_documents_text) > 28000:
@@ -957,6 +956,14 @@ def get_step_execution_and_ground_truth(exercise_id: str, step_number: int) -> O
     if ans_text:
         truth_lines.append("\n=== Official Workbook Answer For This Step ===")
         truth_lines.append(ans_text)
+
+    # Extract step-specific prompt engineering guide & sample benchmark for evaluator ONLY
+    guide_match = re.search(r"<details>\s*<summary>گیر کردید؟.*?</details>", art_html, flags=re.S)
+    if guide_match:
+        guide_text = _html_table_friendly_text(guide_match.group(0))
+        if guide_text:
+            truth_lines.append("\n=== Prompt Engineering Criteria & Sample Benchmark (Evaluator Reference ONLY - do NOT copy-paste verbatim) ===")
+            truth_lines.append(guide_text[:2500])
 
     if step_number >= 3:
         s5_html = _extract_block(raw_html, "article", elem_id="s5")
@@ -1060,6 +1067,7 @@ def serialize_step_check(chk: models.ExerciseStepCheck) -> Dict[str, Any]:
         "matched_points": ev.get("matched_points", []) if isinstance(ev.get("matched_points"), list) else [],
         "missing_or_wrong_points": ev.get("missing_or_wrong_points", []) if isinstance(ev.get("missing_or_wrong_points"), list) else [],
         "prompt_improvement_tip": ev.get("prompt_improvement_tip", ""),
+        "component_scores": ev.get("component_scores") if isinstance(ev.get("component_scores"), dict) else None,
         "model_used": chk.model_used,
         "created_at": chk.created_at.isoformat() if chk.created_at else None,
     }

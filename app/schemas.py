@@ -524,10 +524,15 @@ class ExerciseStepCheckRequest(BaseModel):
 
 
 class ExerciseStepCheckGradingSchema(BaseModel):
-    """Structured comparison between AI output (from learner prompt) and official step answer."""
-    match_score: int = Field(..., ge=0, le=100, description="0 to 100 match percentage between AI output and real answer.")
+    """Structured multi-component evaluation of prompt engineering + ground-truth output match."""
+    task_clarity_score: int = Field(..., ge=0, le=100, description="0-100: Did the prompt clearly specify the exact analytical task, inputs, and calculations needed?")
+    output_format_score: int = Field(..., ge=0, le=100, description="0-100: Did the prompt specify exact output structure (table columns, letter length, format, etc.)?")
+    constraints_edge_cases_score: int = Field(..., ge=0, le=100, description="0-100: Did the prompt enforce rules, edge cases (expired quotes, duplicates, unknowns, allergies/caps, etc.)?")
+    verification_role_score: int = Field(..., ge=0, le=100, description="0-100: Did the prompt define role/audience, step-by-step calculation, or verification against guessing?")
+    output_accuracy_score: int = Field(..., ge=0, le=100, description="0-100: How accurately did the AI output match the official workbook answer and checks?")
+    match_score: int = Field(..., ge=0, le=100, description="Overall combined score 0..100 considering both prompt quality and output accuracy.")
     verdict: str = Field(..., description="One of: تطابق کامل, تطابق نسبی, نیاز به اصلاح")
-    comparison_summary: str = Field(..., description="2-3 concise sentences in Persian comparing AI output with the official answer.")
-    matched_points: List[str] = Field(default_factory=list, description="2-5 concise Persian bullet items achieved accurately.")
-    missing_or_wrong_points: List[str] = Field(default_factory=list, description="1-5 concise Persian items missing, wrong, or overlooked compared to real answer.")
-    prompt_improvement_tip: str = Field(..., description="1-2 actionable Persian hints explaining how to refine the prompt next.")
+    comparison_summary: str = Field(..., description="2-3 concise sentences in Persian comparing both the learner's prompt quality and AI output against the official answer.")
+    matched_points: List[str] = Field(default_factory=list, description="0-5 concise Persian bullet items achieved accurately.")
+    missing_or_wrong_points: List[str] = Field(default_factory=list, description="1-5 concise Persian items missing in the prompt or wrong/missing in AI output compared to real answer.")
+    prompt_improvement_tip: str = Field(..., description="1-2 actionable Persian hints explaining what prompt components (format, rules, edge cases, verification) to add next.")

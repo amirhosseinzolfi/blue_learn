@@ -1740,7 +1740,7 @@ def run_and_evaluate_exercise_step(
     if not clean_prompt:
         raise ValueError("متن پرامپت برای بررسی خالی است.")
 
-    # Step 1: Execute learner prompt faithfully on the case documents
+    # Step 1: Execute learner prompt literally on raw files ONLY (no exercise/step title leaks!)
     exec_llm = ChatOpenAI(
         model=resolved_model,
         api_key=_resolve_api_key(api_key),
@@ -1748,9 +1748,7 @@ def run_and_evaluate_exercise_step(
         temperature=0.3,
     )
     exec_user_prompt = (
-        f"Exercise: {exercise_title}\n"
-        f"Step {step_number}: {step_title}\n\n"
-        f"=== Case-Study Documents ===\n{step_documents_text}\n\n"
+        f"=== Attached Files ===\n{step_documents_text}\n\n"
         f"=== Learner Prompt ===\n{clean_prompt}"
     )
     exec_msg = exec_llm.invoke([
@@ -1801,10 +1799,34 @@ def run_and_evaluate_exercise_step(
     )
 
     raw_eval = cmp_result.model_dump() if cmp_result else {}
-    match_score = max(0, min(100, int(raw_eval.get("match_score", 0))))
-    verdict = (raw_eval.get("verdict") or "").strip()
-    if verdict not in {"تطابق کامل", "تطابق نسبی", "نیاز به اصلاح"}:
-        verdict = "تطابق کامل" if match_score >= 85 else ("تطابق نسبی" if match_score >= 55 else "نیاز به اصلاح")
+    def _clamp(val, default=0):
+        try:
+            return max(0, min(100, int(val)))
+        except Exception:
+            return default
+
+    task_clarity = _clamp(raw_eval.get("task_clarity_score"))
+    output_format = _clamp(raw_eval.get("output_format_score"))
+    constraints_edge_cases = _clamp(raw_eval.get("constraints_edge_cases_score"))
+    verification_role = _clamp(raw_eval.get("verification_role_score"))
+    output_accuracy = _clamp(raw_eval.get("output_accuracy_score"))
+
+    prompt_score = round(
+        0.30 * task_clarity
+        + 0.25 * output_format
+        + 0.30 * constraints_edge_cases
+        + 0.15 * verification_role
+    )
+    match_score = round(0.55 * prompt_score + 0.45 * output_accuracy)
+
+    # Anti-vagueness guardrails: trivial/underspecified prompts cannot score high
+    word_count = len(clean_prompt.split())
+    if prompt_score < 30 or word_count < 6:
+        match_score = min(match_score, 32)
+    elif prompt_score < 50:
+        match_score = min(match_score, 54)
+
+    verdict = "تطابق کامل" if match_score >= 85 else ("تطابق نسبی" if match_score >= 55 else "نیاز به اصلاح")
 
     evaluation = {
         "match_score": match_score,
@@ -1813,6 +1835,14 @@ def run_and_evaluate_exercise_step(
         "matched_points": [str(x).strip() for x in (raw_eval.get("matched_points") or []) if str(x).strip()][:5],
         "missing_or_wrong_points": [str(x).strip() for x in (raw_eval.get("missing_or_wrong_points") or []) if str(x).strip()][:5],
         "prompt_improvement_tip": (raw_eval.get("prompt_improvement_tip") or "").strip(),
+        "component_scores": {
+            "task_clarity": task_clarity,
+            "output_format": output_format,
+            "constraints_edge_cases": constraints_edge_cases,
+            "verification_role": verification_role,
+            "output_accuracy": output_accuracy,
+            "prompt_score": prompt_score,
+        },
     }
 
     logger.log_success(f"Step {step_number} check for '{exercise_title}' -> {match_score}% ({verdict})")

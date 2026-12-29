@@ -1007,6 +1007,41 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                                                             )}
                                                         </div>
 
+                                                        {activeCheck.component_scores && (
+                                                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                                                {[
+                                                                    { key: 'task_clarity', label: 'شفافیت هدف' },
+                                                                    { key: 'output_format', label: 'ساختار خروجی' },
+                                                                    { key: 'constraints_edge_cases', label: 'قوانین و استثناها' },
+                                                                    { key: 'verification_role', label: 'نقش / روش کنترل' },
+                                                                    { key: 'output_accuracy', label: 'تطابق خروجی' },
+                                                                ].map((metric) => {
+                                                                    const val = Number(activeCheck.component_scores?.[metric.key] ?? 0);
+                                                                    const barCls = val >= 80
+                                                                        ? 'bg-emerald-400'
+                                                                        : val >= 50
+                                                                            ? 'bg-amber-400'
+                                                                            : 'bg-rose-400';
+                                                                    const txtCls = val >= 80
+                                                                        ? 'text-emerald-300'
+                                                                        : val >= 50
+                                                                            ? 'text-amber-300'
+                                                                            : 'text-rose-300';
+                                                                    return (
+                                                                        <div key={metric.key} className="rounded-xl bg-white/[0.03] border border-white/[0.06] px-3 py-2 space-y-1.5">
+                                                                            <div className="flex items-center justify-between gap-1 text-[10px]">
+                                                                                <span className="text-slate-300 font-bold truncate">{metric.label}</span>
+                                                                                <span className={`font-black ${txtCls}`}>{val}%</span>
+                                                                            </div>
+                                                                            <div className="w-full h-1.5 rounded-full bg-black/40 overflow-hidden">
+                                                                                <div className={`h-full ${barCls} rounded-full transition-all`} style={{ width: `${Math.max(0, Math.min(100, val))}%` }} />
+                                                                            </div>
+                                                                        </div>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        )}
+
                                                         {activeCheck.comparison_summary && (
                                                             <p className="text-xs md:text-sm text-slate-200 leading-relaxed">
                                                                 {activeCheck.comparison_summary}
