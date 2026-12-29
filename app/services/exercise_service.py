@@ -28,8 +28,7 @@ from app.services.source_ingestion_service import (
 
 EXERCISES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "exercises"))
 
-# Active 1-to-1 mapping of all 11 KaranSa department exercises in `app/data/exercises/` (including Management).
-# Unused reserve files kept in `app/data/exercises/`: KaranSa-05-Cash-Flow.html, KaranSa-07-Landed-Cost.html, KaranSa-13-Office-Supplies.html.
+# Canonical active registry of all 14 KaranSa exercises in `app/data/exercises/`.
 ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
     {
         "id": "01-IT-Budget",
@@ -68,11 +67,29 @@ ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
         "departments": ["مالی و حسابداری"],
     },
     {
+        "id": "05-Cash-Flow",
+        "filename": "KaranSa-05-Cash-Flow.html",
+        "title": "کدام هفته پول کم می‌آوریم؟",
+        "subtitle": "پیش‌بینی جریان نقدی ۸ هفته‌ای، تحلیل سناریوهای وصول و پیشنهاد جابه‌جایی پرداخت‌ها",
+        "badge": "مالی / جریان نقدی",
+        "role_label": "کارشناس خزانه",
+        "departments": ["مالی و حسابداری"],
+    },
+    {
         "id": "06-Foreign-Payment",
         "filename": "KaranSa-06-Foreign-Payment.html",
         "title": "قبل از اینکه حواله بزنید",
         "subtitle": "کنترل قلم‌به‌قلم پیش‌فاکتور خارجی با درخواست خرید، بررسی ایمیل تغییر حساب و پرونده تأیید",
         "badge": "بازرگانی / پرداخت خرید خارجی",
+        "role_label": "کارشناس بازرگانی خارجی",
+        "departments": ["بازرگانی خارجی"],
+    },
+    {
+        "id": "07-Landed-Cost",
+        "filename": "KaranSa-07-Landed-Cost.html",
+        "title": "این فرز واقعاً چند تمام شد؟",
+        "subtitle": "تسهیم هزینه‌های حمل، ترخیص و کارمزد ارزی و محاسبه بهای تمام‌شده هر واحد کالا",
+        "badge": "بازرگانی / بهای تمام‌شده",
         "role_label": "کارشناس بازرگانی خارجی",
         "departments": ["بازرگانی خارجی"],
     },
@@ -120,6 +137,15 @@ ENTERPRISE_EXERCISES: List[Dict[str, Any]] = [
         "badge": "گرافیک / طراحی لیبل",
         "role_label": "طراح گرافیک",
         "departments": ["طراحی و گرافیک و محتوا"],
+    },
+    {
+        "id": "13-Office-Supplies",
+        "filename": "KaranSa-13-Office-Supplies.html",
+        "title": "قبل از اینکه چای تمام شود",
+        "subtitle": "محاسبه نقطه سفارش اقلام مصرفی، اولویت‌بندی خرید در سقف بودجه و کشف اقلام راکد",
+        "badge": "خدمات اداری و لجستیک / اقلام مصرفی",
+        "role_label": "کارشناس خدمات اداری و لجستیک",
+        "departments": ["خدمات اداری و لجستیک"],
     },
     {
         "id": "14-Group-Trip-Everyone",

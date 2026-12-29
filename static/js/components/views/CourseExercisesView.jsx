@@ -416,7 +416,7 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                                     className="bg-dark-lightest/90 border border-primary/30 text-slate-200 text-xs font-bold rounded-xl px-3 py-2 focus:outline-none focus:border-primary"
                                 >
                                     <option value="">دپارتمان من ({data.user_department || 'تعیین‌نشده'})</option>
-                                    <option value="__ALL__">همه تمرین‌ها (۱۱ تمرین)</option>
+                                    <option value="__ALL__">همه تمرین‌ها (۱۴ تمرین)</option>
                                     {(data.available_departments || []).map(d => (
                                         <option key={d} value={d}>{d}</option>
                                     ))}

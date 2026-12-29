@@ -108,6 +108,19 @@ const KARANSA_DEPARTMENTS = [
         ),
     },
     {
+        id: 'خدمات اداری و لجستیک',
+        title: 'خدمات اداری و لجستیک',
+        subtitle: 'مدیریت امور اداری و پشتیبانی محیط کار، تامین و کنترل اقلام مصرفی و هماهنگی خدمات پشتیبانی و لجستیکی',
+        accent: 'text-lime-400 bg-lime-500/10 border-lime-500/20',
+        icon: (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                <rect x="9" y="3" width="6" height="4" rx="1" />
+                <path d="M9 12h6M9 16h6" />
+            </svg>
+        ),
+    },
+    {
         id: 'طراحی و گرافیک و محتوا',
         title: 'طراحی و گرافیک و محتوا',
         subtitle: 'طراحی کاتالوگ و محتوای معرفی محصولات، تولید محتوای تبلیغاتی و ...',
