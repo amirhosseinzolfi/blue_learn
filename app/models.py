@@ -377,3 +377,27 @@ class QuizAttempt(Base):
     strong_concepts_json = Column(Text, default="[]")
     weak_concepts_json = Column(Text, default="[]")
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class ExerciseSubmission(Base):
+    """
+    Stores a learner's department-specific practical exercise submission for the
+    Enterprise AI course, along with async AI grading results and weakness keywords.
+    """
+    __tablename__ = "exercise_submissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    course_id = Column(Integer, ForeignKey("courses.id"), index=True, nullable=False)
+    exercise_id = Column(String, index=True, nullable=False)
+    exercise_title = Column(String, nullable=False)
+    department = Column(String, nullable=True)
+    answers_json = Column(Text, nullable=False)
+    status = Column(String, default="pending", nullable=False)  # pending | graded | failed
+    score_percent = Column(Float, nullable=True)
+    weakness_keywords_json = Column(Text, default="[]")
+    strength_keywords_json = Column(Text, default="[]")
+    feedback_summary = Column(Text, nullable=True)
+    error_message = Column(Text, nullable=True)
+    submitted_at = Column(DateTime, default=datetime.datetime.utcnow)
+    graded_at = Column(DateTime, nullable=True)

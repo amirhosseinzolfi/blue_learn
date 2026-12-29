@@ -1,6 +1,6 @@
 const { ChevronRight, Settings, BarChart, Clock, BookOpen, Trophy, Play, Pause, CheckCircle, Layout, Copy, RefreshCw, MoreVertical, ChevronLeft, Sparkles, Maximize, Send, X, Loader2, Bot, Zap, Edit2, Globe, Trash2, FileText, Lock, Video } = window.Icons;
 
-function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete, onTogglePublish, onCopyCourse }) {
+function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete, onTogglePublish, onCopyCourse, onOpenExercises }) {
     const [isExpanded, setIsExpanded] = React.useState(false);
     const [menuOpen, setMenuOpen] = React.useState(false);
     const menuRef = React.useRef(null);
@@ -185,6 +185,33 @@ function CourseHero({ course, sColor, onBack, onEditCourse, onContinue, onDelete
                             </div>
                         )}
                     </div>
+                    {course.has_department_exercises && onOpenExercises && (
+                        <div className="mt-5 p-4 md:p-5 rounded-2xl bg-gradient-to-l from-primary/15 via-indigo-500/10 to-cyan-500/10 border border-primary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="flex items-start gap-3">
+                                <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/35 flex items-center justify-center text-purple-200 shrink-0">
+                                    <FileText size={19} />
+                                </div>
+                                <div>
+                                    <div className="text-sm font-extrabold text-white flex items-center gap-2">
+                                        <span>تمرین‌های عملی اختصاصی دپارتمان شما</span>
+                                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">ارزیابی هوشمند AI</span>
+                                    </div>
+                                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                                        سناریوی واقعی دپارتمان خود را انجام دهید و پاسخ‌ها را ارسال کنید تا نمره و تحلیل نقاط ضعف در پروفایل شما ثبت شود.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={onOpenExercises}
+                                className="px-5 py-3 rounded-xl bg-gradient-to-l from-primary to-indigo-600 hover:brightness-110 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(168,85,247,0.3)] transition-all shrink-0"
+                            >
+                                <Sparkles size={15} />
+                                <span>ورود به صفحه تمرین‌ها</span>
+                                <ChevronLeft size={15} />
+                            </button>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
@@ -620,7 +647,7 @@ function CoachSidebar({ course, viewingItem, vColor, isCoachMode, setIsCoachMode
     );
 }
 
-function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onSyncStudyTime, onQuizSubmitted, onLockedItemClick, onRefreshCourse, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, onOpenSourceCourseModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading, batchGenState, onGenerateAll, onCancelGenerateAll, currentUser }) {
+function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onSelectCourse, onBack, onEditCourse, onDeleteCourse, onTogglePublish, onOpenGlobalCourses, onGenerateMicro, onGenerateItem, onSyncStudyTime, onQuizSubmitted, onLockedItemClick, onRefreshCourse, onCopyContent, onCopyCourseContent, onSendCoach, activeMenu, setActiveMenu, menuRef, sessionMenuRef, isSessionMenuOpen, setIsSessionMenuOpen, copied, isSidebarOpen, setIsSidebarOpen, isCoachMode, setIsCoachMode, isCoachFullScreen, setIsCoachFullScreen, coachMessages, coachInput, setCoachInput, selectedCoachAction, setSelectedCoachAction, coachAttachedMedia, setCoachAttachedMedia, isCoachLoading, coachScrollRef, openChapters, setOpenChapters, studyTimer, loadingItemId, sidebarRatio, isDragging, startDrag, contentRef, isTimerPaused, setIsTimerPaused, onManualTimeUpdate, onOpenChatModal, onOpenSourceCourseModal, autoGenerateSessionCovers, setAutoGenerateSessionCovers, coursesLoading, batchGenState, onGenerateAll, onCancelGenerateAll, currentUser, onOpenExercises }) {
     const isAmir = (currentUser || '').trim() === 'amir';
     if (!selectedCourse) {
         if (coursesLoading) {
@@ -823,7 +850,7 @@ function CoursesView({ courses, selectedCourse, viewingItem, setViewingItem, onS
 
     return (
         <div className="flex flex-col gap-8">
-            {!viewingItem && <CourseHero course={selectedCourse} sColor={sColor} onBack={onBack} onEditCourse={() => onEditCourse(selectedCourse)} onContinue={navItem} onDelete={onDeleteCourse} onTogglePublish={onTogglePublish} onCopyCourse={onCopyCourseContent} />}
+            {!viewingItem && <CourseHero course={selectedCourse} sColor={sColor} onBack={onBack} onEditCourse={() => onEditCourse(selectedCourse)} onContinue={navItem} onDelete={onDeleteCourse} onTogglePublish={onTogglePublish} onCopyCourse={onCopyCourseContent} onOpenExercises={onOpenExercises} />}
             {viewingItem ? (
                 <div className="flex flex-col lg:flex-row gap-3 relative items-start w-full" ref={contentRef}>
                     <div className={`bg-dark-lighter border ${vColor.classes.border} rounded-[2rem] p-6 md:p-10 shadow-[0_0_40px_rgba(0,0,0,0.5)] min-h-[60vh]`}

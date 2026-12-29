@@ -23,7 +23,8 @@ from app.schemas import (
     ProfilerUpdateSchema,
     IncrementalProfilerUpdateSchema,
     SessionQuizSchema,
-    SourceCourseGenerationSchema
+    SourceCourseGenerationSchema,
+    ExerciseGradingSchema,
 )
 from app.services.source_ingestion_service import ensure_full_chunk_coverage
 
@@ -1597,4 +1598,83 @@ def generate_outline_from_source(
         "strategy": strategy,
         "total_sessions": total_sessions,
     }
+
+
+def grade_department_exercise(
+    exercise_title: str,
+    department: str,
+    learner_context: str,
+    exercise_rubric: str,
+    submission_payload: Dict[str, Any],
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Uses AI structured output to grade a learner's department practical exercise
+    submission and extract concise Persian weakness keywords.
+    """
+    start_time = time.time()
+    logger.log_process_start(f"Enterprise Exercise Grading: '{exercise_title}'")
+
+    llm = get_knowledge_llm(api_key=api_key, model=model)
+    system_prompt = prompts.EXERCISE_GRADING_SYSTEM_PROMPT.format(
+        learner_context=learner_context or "Not provided",
+        exercise_rubric=exercise_rubric or "Not provided",
+    )
+
+    step_prompts = submission_payload.get("step_prompts") or {}
+    own_prompt = (submission_payload.get("own_prompt") or "").strip()
+    ai_outputs = (submission_payload.get("ai_outputs_or_notes") or "").strip()
+    imported_report = (submission_payload.get("imported_report_text") or "").strip()
+    self_checks = submission_payload.get("self_check_summary") or {}
+    spent_secs = submission_payload.get("spent_seconds") or 0
+    manual_mins = submission_payload.get("manual_minutes")
+
+    submission_lines = [
+        f"Exercise: {exercise_title}",
+        f"Department: {department or 'N/A'}",
+        f"Time Spent: {round(spent_secs / 60, 1)} min" + (f" (Estimated manual: {manual_mins} min)" if manual_mins else ""),
+        "",
+        "=== Learner Step Prompts (w1..w4) ===",
+    ]
+    for step_key in ("1", "2", "3", "4"):
+        val = (step_prompts.get(step_key) or step_prompts.get(int(step_key)) or "").strip() if isinstance(step_prompts, dict) else ""
+        submission_lines.append(f"Step {step_key} Prompt:\n{val or '(نوشته نشده)'}")
+
+    submission_lines.append(f"\n=== Real-Work Prompt (own_prompt) ===\n{own_prompt or '(نوشته نشده)'}")
+
+    if self_checks:
+        submission_lines.append(
+            f"\n=== Exercise Self-Check Summary ===\n{json.dumps(self_checks, ensure_ascii=False)[:2500]}"
+        )
+    if ai_outputs:
+        submission_lines.append(f"\n=== Learner AI Outputs / Explanations ===\n{ai_outputs[:4500]}")
+    if imported_report:
+        submission_lines.append(f"\n=== Imported Work Report Text ===\n{imported_report[:4500]}")
+
+    user_prompt = "\n".join(submission_lines)
+
+    structured_llm = llm.with_structured_output(ExerciseGradingSchema, method="function_calling")
+    result: ExerciseGradingSchema = structured_llm.invoke([
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=user_prompt),
+    ])
+
+    logger.log_ai_call(
+        step_name="Enterprise Exercise Grading",
+        model_name=_get_model_name(llm),
+        system_prompt=system_prompt[:2500],
+        user_input=user_prompt[:2500],
+        result=result.model_dump_json(indent=2) if result else "None",
+    )
+
+    out = result.model_dump()
+    out["score_percent"] = max(0, min(100, int(out.get("score_percent", 0))))
+    out["weakness_keywords"] = [str(k).strip() for k in (out.get("weakness_keywords") or []) if str(k).strip()][:7]
+    out["strength_keywords"] = [str(k).strip() for k in (out.get("strength_keywords") or []) if str(k).strip()][:5]
+    out["summary_feedback"] = (out.get("summary_feedback") or "").strip()
+
+    logger.log_success(f"Graded exercise '{exercise_title}' -> {out['score_percent']}%")
+    logger.log_process_end("Enterprise Exercise Grading", time.time() - start_time)
+    return out
 

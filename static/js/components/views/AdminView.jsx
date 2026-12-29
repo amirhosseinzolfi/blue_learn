@@ -444,7 +444,7 @@ function AdminUserDetail({ userId, adminCourses, onBack, onUserChanged, showToas
         );
     }
 
-    const { summary, cohort_size, profile, cognitive_profile, knowledge_nodes, courses, activity_30d, recent_quizzes } = detail;
+    const { summary, cohort_size, profile, cognitive_profile, knowledge_nodes, courses, activity_30d, recent_quizzes, exercise_stats } = detail;
     const m = summary.metrics;
 
     const chartOptions = {
@@ -695,6 +695,46 @@ function AdminUserDetail({ userId, adminCourses, onBack, onUserChanged, showToas
                     )}
                 </div>
             </div>
+
+            {/* Enterprise Exercise Submissions */}
+            {exercise_stats && exercise_stats.submissions && exercise_stats.submissions.length > 0 && (
+                <div className="rounded-3xl bg-dark-lighter border border-primary/25 p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-extrabold text-white">تمرین‌های عملی دوره هوش مصنوعی سازمانی</h3>
+                        {exercise_stats.average_score !== null && exercise_stats.average_score !== undefined && (
+                            <span className="text-xs font-extrabold text-emerald-300 bg-emerald-500/15 px-2.5 py-1 rounded-xl">
+                                میانگین: {Math.round(exercise_stats.average_score)}%
+                            </span>
+                        )}
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {exercise_stats.submissions.map(ex => (
+                            <div key={ex.id} className="rounded-2xl bg-white/[0.025] border border-white/[0.05] p-3.5 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold text-white truncate">{ex.exercise_title}</span>
+                                    <span className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold shrink-0 ${
+                                        ex.status === 'graded'
+                                            ? (ex.score_percent >= 70 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300')
+                                            : 'bg-cyan-500/15 text-cyan-300'
+                                    }`}>
+                                        {ex.status === 'graded' ? `${Math.round(ex.score_percent)}%` : ex.status === 'pending' ? 'در حال بررسی' : 'خطا'}
+                                    </span>
+                                </div>
+                                {ex.weakness_keywords?.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                        {ex.weakness_keywords.map((kw, idx) => (
+                                            <span key={idx} className="px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/20 text-[10px] text-rose-200">
+                                                {kw}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                                {ex.feedback_summary && <p className="text-[11px] text-slate-400 leading-relaxed">{ex.feedback_summary}</p>}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

@@ -140,6 +140,7 @@ def _serialize_course_out(course: models.Course, db: Session) -> dict:
         "source_course_id": course.source_course_id,
         "source_mode": course.source_mode or "ai",
         "assigned_by_admin_id": course.assigned_by_admin_id,
+        "has_department_exercises": __import__("app.services.exercise_service", fromlist=["is_enterprise_ai_course"]).is_enterprise_ai_course(course),
         "items": items_out,
     }
 

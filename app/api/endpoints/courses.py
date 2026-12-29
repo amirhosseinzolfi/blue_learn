@@ -13,6 +13,7 @@ from app.services.profile_service import run_profiling_background_task
 from app.services.settings_service import resolve_user_ai_config
 from app.services.source_ingestion_service import build_source_context_for_item
 from app.services.quiz_gate_service import get_course_quiz_gate_map
+from app.services.exercise_service import is_enterprise_ai_course
 from app.api.endpoints.media import (
     serialize_item_media,
     sync_item_media_to_enrolled_clones,
@@ -195,6 +196,7 @@ def create_course(
         "source_course_id": db_course.source_course_id,
         "source_mode": db_course.source_mode or "ai",
         "assigned_by_admin_id": db_course.assigned_by_admin_id,
+        "has_department_exercises": is_enterprise_ai_course(db_course),
         "items": items_with_parsed_json
     }
 
@@ -258,6 +260,7 @@ def list_courses(
             "source_course_id": course.source_course_id,
             "source_mode": course.source_mode or "ai",
             "assigned_by_admin_id": course.assigned_by_admin_id,
+            "has_department_exercises": is_enterprise_ai_course(course),
             "items": items_with_parsed_json
         })
     return results
@@ -327,6 +330,7 @@ def get_course(
         "source_course_id": course.source_course_id,
         "source_mode": course.source_mode or "ai",
         "assigned_by_admin_id": course.assigned_by_admin_id,
+        "has_department_exercises": is_enterprise_ai_course(course),
         "items": items_with_parsed_json
     }
 
@@ -523,6 +527,7 @@ def update_course_outline(
         "source_course_id": course.source_course_id,
         "source_mode": course.source_mode or "ai",
         "assigned_by_admin_id": course.assigned_by_admin_id,
+        "has_department_exercises": is_enterprise_ai_course(course),
         "items": items_with_parsed_json
     }
 

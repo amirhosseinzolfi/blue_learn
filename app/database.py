@@ -470,6 +470,34 @@ def run_migrations():
                     conn.commit()
                     logger.log_success(f"Created default admin user '{a_user}' ({a_org})")
 
+            # Exercise Submissions table (Department practical exercises for Enterprise AI course)
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS exercise_submissions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    course_id INTEGER NOT NULL,
+                    exercise_id VARCHAR NOT NULL,
+                    exercise_title VARCHAR NOT NULL,
+                    department VARCHAR,
+                    answers_json TEXT NOT NULL,
+                    status VARCHAR NOT NULL DEFAULT 'pending',
+                    score_percent FLOAT,
+                    weakness_keywords_json TEXT DEFAULT '[]',
+                    strength_keywords_json TEXT DEFAULT '[]',
+                    feedback_summary TEXT,
+                    error_message TEXT,
+                    submitted_at DATETIME,
+                    graded_at DATETIME
+                )
+            """))
+            try:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_submissions_user_id ON exercise_submissions (user_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_submissions_course_id ON exercise_submissions (course_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exercise_submissions_exercise_id ON exercise_submissions (exercise_id)"))
+                conn.commit()
+            except Exception:
+                pass
+
             # Seed default user amir and assign existing orphaned records to him
             res = conn.execute(text("SELECT id FROM users WHERE username = 'amir'")).fetchone()
             if not res:

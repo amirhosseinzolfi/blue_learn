@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from app import prompts
 
 # ==========================================
@@ -332,6 +332,7 @@ class CourseOut(BaseModel):
     source_course_id: Optional[int] = None
     source_mode: Optional[str] = "ai"
     assigned_by_admin_id: Optional[int] = None
+    has_department_exercises: bool = False
     items: List[OutlineItemOut]
 
     class Config:
@@ -485,3 +486,28 @@ class SourceCourseConfirmRequest(BaseModel):
     color: Optional[str] = "purple"
     generate_cover: Optional[bool] = False
     is_published: Optional[bool] = False
+
+
+class ExerciseGradingSchema(BaseModel):
+    """Structured AI grading output for a department practical exercise submission."""
+    score_percent: int = Field(..., ge=0, le=100, description="Overall score from 0 to 100 based on prompt quality, completeness, and accuracy.")
+    weakness_keywords: List[str] = Field(
+        default_factory=list,
+        description="3 to 6 concise Persian keyword tags identifying specific weaknesses (each 2-4 words max, e.g. 'تفکیک نرخ ارز')."
+    )
+    strength_keywords: List[str] = Field(
+        default_factory=list,
+        description="2 to 4 concise Persian keyword tags highlighting what the learner did well."
+    )
+    summary_feedback: str = Field(..., description="Concise 2-3 sentence constructive feedback in fluent Persian.")
+
+
+class ExerciseSubmitRequest(BaseModel):
+    """Payload submitted by the learner from the course exercise page."""
+    step_prompts: Dict[str, str] = Field(default_factory=dict)
+    own_prompt: Optional[str] = ""
+    ai_outputs_or_notes: Optional[str] = ""
+    imported_report_text: Optional[str] = ""
+    self_check_summary: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    manual_minutes: Optional[int] = None
+    spent_seconds: Optional[int] = 0

@@ -213,5 +213,30 @@ const api = {
             done = d;
             if (value) { full += dec.decode(value, { stream: true }); onChunk(full); }
         }
-    }
+    },
+
+    // ── Enterprise AI Course Department Exercises ──
+    fetchCourseExercises: (courseId, departmentOverride = null) =>
+        api.get(`/courses/${courseId}/exercises`, {
+            params: departmentOverride ? { department_override: departmentOverride } : undefined
+        }),
+    fetchCourseExerciseHtml: async (courseId, exerciseId) => {
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${API_BASE}/courses/${courseId}/exercises/${exerciseId}/html`, {
+            headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        });
+        if (!res.ok) {
+            let detail = 'خطا در بارگذاری فایل تمرین';
+            try {
+                const j = await res.json();
+                if (j?.detail) detail = j.detail;
+            } catch {}
+            throw new Error(detail);
+        }
+        return res.text();
+    },
+    submitCourseExercise: (courseId, exerciseId, payload) =>
+        api.post(`/courses/${courseId}/exercises/${exerciseId}/submit`, payload),
+    regradeExerciseSubmission: (courseId, submissionId) =>
+        api.post(`/courses/${courseId}/exercises/submissions/${submissionId}/regrade`)
 };

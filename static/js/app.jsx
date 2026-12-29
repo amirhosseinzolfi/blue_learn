@@ -94,6 +94,7 @@ function App() {
     const [courseOutlineForm, setCourseOutlineForm] = useState([]);
     const [isCourseCreateModalOpen, setIsCourseCreateModalOpen] = useState(false);
     const [isSourceCourseModalOpen, setIsSourceCourseModalOpen] = useState(false);
+    const [isExercisesPageOpen, setIsExercisesPageOpen] = useState(false);
     const [batchGenState, setBatchGenState] = useState({ active: false, courseId: null, index: 0, total: 0, currentTitle: '', generated: 0, failed: 0 });
     const batchAbortRef = useRef(null);
     const [courseCreateForm, setCourseCreateForm] = useState(emptyCourseCreateForm());
@@ -232,11 +233,13 @@ function App() {
     // Wrapped state setters that automatically sync study time before transitions
     const changeViewingItem = (item) => {
         syncNow();
+        setIsExercisesPageOpen(false);
         setViewingItem(item);
     };
 
     const changeSelectedCourse = (course) => {
         syncNow();
+        setIsExercisesPageOpen(false);
         setSelectedCourse(course);
     };
 
@@ -249,6 +252,7 @@ function App() {
         setCurrentView(view);
         setSelectedCourse(null);
         setViewingItem(null);
+        setIsExercisesPageOpen(false);
     };
 
     // ── Helpers ────────────────────────────────────────────────────────────
@@ -964,10 +968,20 @@ function App() {
 
             <main ref={mainScrollRef} className="flex-1 h-screen overflow-y-auto p-4 md:p-8 relative">
                 <div className="max-w-6xl mx-auto pb-12">
-                    {currentView === 'courses' && (
+                    {currentView === 'courses' && selectedCourse && isExercisesPageOpen ? (
+                        <CourseExercisesView
+                            course={selectedCourse}
+                            onBack={() => setIsExercisesPageOpen(false)}
+                            onOpenProfile={() => handleSidebarNavigate('progress')}
+                            onOpenSettings={() => handleSidebarNavigate('settings')}
+                            showToast={showToast}
+                            onStatsUpdated={fetchStats}
+                        />
+                    ) : currentView === 'courses' && (
                         <CoursesView
                             courses={courses} selectedCourse={selectedCourse} viewingItem={viewingItem} setViewingItem={changeViewingItem}
                             currentUser={currentUser}
+                            onOpenExercises={() => { syncNow(); setViewingItem(null); setIsExercisesPageOpen(true); }}
                             onOpenChatModal={openChatModal}
                             onOpenSourceCourseModal={openSourceCourseModal}
                             onSelectCourse={selectCourse} onBack={() => changeSelectedCourse(null)} onEditCourse={openEditCourse}

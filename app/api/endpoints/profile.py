@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app import models, database
 from app.logger import logger
 from app.services import agent_service, profile_service
+from app.services.exercise_service import get_user_exercise_stats
 from app.services.settings_service import resolve_user_ai_config, format_department_with_description
 from app.api.endpoints.auth import get_current_user
 
@@ -210,6 +211,7 @@ def get_stats(
         "user_info": user_info,
         "knowledge_nodes": knowledge_nodes,
         "quiz_stats": quiz_stats,
+        "exercise_stats": get_user_exercise_stats(db, current_user.id),
     }
 
 @router.post("/profile/rebuild")

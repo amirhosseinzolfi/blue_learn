@@ -239,6 +239,7 @@ const ALL_WIDGETS = [
     { id: 'knowledge_nodes', label: 'نقشه کهکشانی مفاهیم و ارتباطات', defaultCol: 'main' },
     { id: 'learning_style', label: 'سبک یادگیری شخصی', defaultCol: 'main' },
     { id: 'quizzes', label: 'نتایج آزمون‌های جلسات', defaultCol: 'side' },
+    { id: 'exercises', label: 'نتایج تمرین‌های سازمانی و نمره‌دهی AI', defaultCol: 'side' },
     { id: 'cognitive', label: 'پروفایل شناختی و هوشمند کاربر', defaultCol: 'side' },
     { id: 'strengths', label: 'نقاط قوت و علایق', defaultCol: 'side' },
     { id: 'recommendations', label: 'مسیر یادگیری پیشنهادی', defaultCol: 'side' },
@@ -307,6 +308,7 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
     const avgMins = activeDays > 0 ? Math.round(totalMins / activeDays) : 0;
 
     const quizStats = stats.quiz_stats || { total_attempts: 0, unique_sessions_tested: 0, average_score: null, best_score: null, passed_count: 0, recent_attempts: [] };
+    const exerciseStats = stats.exercise_stats || { total_submissions: 0, unique_exercises_submitted: 0, graded_count: 0, pending_count: 0, average_score: null, submissions: [] };
 
     const statCards = [
         { label: 'زمان کل مطالعه', value: formatTime(stats.total_study_time), icon: Clock, classes: 'bg-purple-500/10 border-purple-500/20 text-purple-500', glow: 'bg-purple-500/10' },
@@ -337,14 +339,14 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
     // Layout configuration
     const defaultLayout = {
         main: ['chart', 'insights', 'knowledge_nodes', 'learning_style'],
-        side: ['quizzes', 'cognitive', 'strengths', 'recommendations', 'recent', 'badges']
+        side: ['exercises', 'quizzes', 'cognitive', 'strengths', 'recommendations', 'recent', 'badges']
     };
     const [layout, setLayout] = useState(() => {
         try {
             const savedStr = localStorage.getItem('progressLayoutV4');
             if (savedStr) {
                 const saved = JSON.parse(savedStr);
-                const allNew = ['knowledge_nodes','user_info','quizzes','cognitive','strengths','recommendations','learning_style'];
+                const allNew = ['knowledge_nodes','user_info','quizzes','exercises','cognitive','strengths','recommendations','learning_style'];
                 allNew.forEach(w => {
                     if (!saved.main.includes(w) && !saved.side.includes(w)) {
                         if (['knowledge_nodes','learning_style'].includes(w)) saved.main.push(w);
@@ -1268,6 +1270,80 @@ function ProgressView({ stats, insights, isInsightLoading, onGenerateInsight, on
                                         );
                                     })}
                                 </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            }
+            case 'exercises': {
+                const subs = exerciseStats.submissions || [];
+                return (
+                    <div className="bg-dark-lighter border border-primary/25 rounded-[2.5rem] p-7 shadow-2xl relative overflow-hidden h-full">
+                        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-400 via-primary to-indigo-500" />
+                        <div className="flex items-center justify-between gap-2 mb-5">
+                            <h3 className="text-lg font-bold text-white flex items-center gap-3">
+                                <Award size={20} className="text-primary" /> نتایج تمرین‌های سازمانی
+                            </h3>
+                            {exerciseStats.average_score !== null && exerciseStats.average_score !== undefined && (
+                                <span className="text-[11px] font-black px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                                    میانگین: {Math.round(exerciseStats.average_score)}%
+                                </span>
+                            )}
+                        </div>
+
+                        {subs.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-8 text-center opacity-70">
+                                <Award size={36} className="mb-3 text-primary" />
+                                <p className="text-xs text-slate-300 font-semibold">هنوز تمرینی ارسال نشده است</p>
+                                <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+                                    در دوره «هوش مصنوعی سازمانی»، تمرین دپارتمان خود را ارسال کنید تا نمره هوش مصنوعی و کلیدواژه‌های نقاط ضعف اینجا نمایش داده شوند.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1 custom-scrollbar">
+                                {subs.map((ex) => {
+                                    const badgeCls = ex.status === 'pending'
+                                        ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/25'
+                                        : ex.status === 'failed'
+                                            ? 'bg-rose-500/15 text-rose-300 border-rose-500/25'
+                                            : ex.score_percent >= 70
+                                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
+                                                : ex.score_percent >= 50
+                                                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/25'
+                                                    : 'bg-rose-500/15 text-rose-300 border-rose-500/25';
+                                    return (
+                                        <div key={ex.id} className="p-4 rounded-2xl bg-white/[0.025] border border-white/[0.06] space-y-2.5">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-extrabold text-white truncate">{ex.exercise_title}</p>
+                                                    <p className="text-[10px] text-slate-400 mt-0.5">{ex.department || 'دپارتمان سازمانی'}</p>
+                                                </div>
+                                                <span className={`text-[11px] font-black px-2.5 py-1 rounded-xl border shrink-0 ${badgeCls}`}>
+                                                    {ex.status === 'pending'
+                                                        ? 'در حال نمره‌دهی...'
+                                                        : ex.status === 'failed'
+                                                            ? 'خطا در ارزیابی'
+                                                            : `${Math.round(ex.score_percent)}%`}
+                                                </span>
+                                            </div>
+                                            {ex.status === 'graded' && ex.weakness_keywords?.length > 0 && (
+                                                <div className="space-y-1">
+                                                    <div className="text-[10px] font-bold text-rose-300/90">نقاط ضعف (کلیدواژه):</div>
+                                                    <div className="flex flex-wrap gap-1">
+                                                        {ex.weakness_keywords.map((kw, idx) => (
+                                                            <span key={idx} className="px-2 py-0.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-200 text-[10px] font-semibold">
+                                                                {kw}
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
+                                            {ex.feedback_summary && (
+                                                <p className="text-[11px] text-slate-400 leading-relaxed">{ex.feedback_summary}</p>
+                                            )}
+                                        </div>
+                                    );
+                                })}
                             </div>
                         )}
                     </div>

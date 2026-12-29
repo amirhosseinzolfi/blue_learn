@@ -11,6 +11,7 @@ from app.database import hash_password
 from app.logger import logger
 from app.api.endpoints.auth import get_current_admin, init_user_records
 from app.services.ranking_service import build_leaderboard, compute_user_score_summary
+from app.services.exercise_service import get_user_exercise_stats
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -500,6 +501,7 @@ def get_admin_user_detail(
         "activity_30d": activity_30d,
         "recent_quizzes": recent_quizzes,
         "insights": insights_list,
+        "exercise_stats": get_user_exercise_stats(db, user.id),
     }
 
 
