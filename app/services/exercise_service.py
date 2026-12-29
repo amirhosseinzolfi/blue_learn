@@ -1,7 +1,10 @@
 import datetime
+import io
 import json
 import os
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from functools import lru_cache
 from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
@@ -13,6 +16,11 @@ from app.services.settings_service import (
     build_learner_personalization_context,
     format_department_with_description,
     resolve_user_ai_config,
+)
+from app.services.source_ingestion_service import (
+    MAX_FILE_SIZE_BYTES,
+    clean_extracted_text,
+    extract_text_from_file,
 )
 
 EXERCISES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "exercises"))
@@ -268,12 +276,143 @@ def _parse_exercise_data(exercise_id: str) -> Dict[str, Any]:
         return {}
 
 
+_SIMPLIFY_EXERCISE_CSS = """
+<style id="karansa-simplify">
+section.time, #g5, #s5, details.prev, [data-undo], footer, .actions a[href="#s5"] { display: none !important; }
+header { padding: 18px 20px !important; }
+main { padding-bottom: 24px !important; }
+.karansa-submit-hint {
+  margin-top: 18px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 13px;
+  font-weight: 700;
+}
+</style>
+"""
+
+
+def _simplify_exercise_html(raw_html: str) -> str:
+    """
+    Removes self-check boxes, sample guide prompts, full answers, and noisy
+    timer/final-letter clutter before serving the workbook to learners.
+    Ground-truth checks in `<script id="D">` are also cleared in the client copy
+    while preserving `D.steps` and `D.files` for prompt copying & ZIP download.
+    """
+    html = raw_html
+    # 1. Remove full answer boxes, self-check sections, and "گیر کردید؟ راهنما و پرامپت نمونه" blocks
+    html = re.sub(r'<details class="answer">.*?</details>', "", html, flags=re.S)
+    html = re.sub(r'<section class="checks">.*?</section>', "", html, flags=re.S)
+    html = re.sub(r"<details><summary>گیر کردید؟.*?</details>", "", html, flags=re.S)
+
+    # 2. Add a clean hint at the end of step 4 directing learner to the submission panel
+    html = html.replace(
+        '<a class="next" href="#s5">نتیجه</a>',
+        '<span class="karansa-submit-hint">پایان گام‌ها — اکنون پاسخ خود را در کادر «ارسال جواب» کنار صفحه ثبت یا بارگذاری کنید.</span>',
+    )
+
+    # 3. Strip ground-truth check answers inside `<script id="D">` copy sent to client
+    marker = 'id="D"'
+    idx = html.find(marker)
+    if idx != -1:
+        gt = html.find(">", idx)
+        end = html.find("</script>", gt)
+        if gt != -1 and end != -1:
+            try:
+                data_obj = json.loads(html[gt + 1 : end])
+                for st in data_obj.get("steps") or []:
+                    st["checks"] = []
+                cleaned_json = json.dumps(data_obj, ensure_ascii=False)
+                html = html[: gt + 1] + cleaned_json + html[end:]
+            except Exception:
+                pass
+
+    # 4. Inject simplification stylesheet
+    if "</head>" in html:
+        html = html.replace("</head>", _SIMPLIFY_EXERCISE_CSS + "\n</head>", 1)
+    else:
+        html = _SIMPLIFY_EXERCISE_CSS + html
+    return html
+
+
 def load_exercise_html(exercise_id: str) -> Optional[str]:
     path = get_exercise_html_path(exercise_id)
     if not path:
         return None
     with open(path, "r", encoding="utf-8") as f:
-        return f.read()
+        return _simplify_exercise_html(f.read())
+
+
+def _extract_xlsx_text(raw_bytes: bytes, filename: str) -> str:
+    """Lightweight stdlib XLSX text extractor (no external openpyxl dependency)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            shared: List[str] = []
+            if "xl/sharedStrings.xml" in zf.namelist():
+                root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+                for si in root.iter():
+                    if si.tag.endswith("}si") or si.tag == "si":
+                        txt = "".join(t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t")
+                        shared.append(txt.strip())
+
+            sheets = sorted(n for n in zf.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", n))
+            lines: List[str] = []
+            for sh in sheets[:6]:
+                lines.append(f"--- {os.path.basename(sh)} ---")
+                sroot = ET.fromstring(zf.read(sh))
+                for row in sroot.iter():
+                    if row.tag.endswith("}row") or row.tag == "row":
+                        vals: List[str] = []
+                        for c in row:
+                            ctype = c.attrib.get("t", "")
+                            v_el = next((ch for ch in c if ch.tag.endswith("}v") or ch.tag == "v"), None)
+                            if v_el is None or v_el.text is None:
+                                is_el = next((ch for ch in c if ch.tag.endswith("}is") or ch.tag == "is"), None)
+                                if is_el is not None:
+                                    vals.append("".join(t.text or "" for t in is_el.iter() if t.tag.endswith("}t") or t.tag == "t"))
+                                continue
+                            raw_v = v_el.text
+                            if ctype == "s":
+                                try:
+                                    vals.append(shared[int(raw_v)])
+                                except Exception:
+                                    vals.append(raw_v)
+                            else:
+                                vals.append(raw_v)
+                        if any(v.strip() for v in vals):
+                            lines.append(" | ".join(vals))
+            return clean_extracted_text("\n".join(lines))[:40000]
+    except Exception as exc:
+        raise ValueError(f"خطا در خواندن فایل اکسل «{filename}»: {exc}")
+
+
+def extract_answer_file_text(filename: str, raw_bytes: bytes) -> str:
+    """Extracts text from uploaded learner answer files (.txt, .md, .pdf, .docx, .csv, .json, .xlsx)."""
+    if not raw_bytes:
+        raise ValueError(f"فایل «{filename}» خالی است.")
+    if len(raw_bytes) > MAX_FILE_SIZE_BYTES:
+        raise ValueError(f"حجم فایل «{filename}» بیشتر از حد مجاز (۲۵ مگابایت) است.")
+
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext in {".txt", ".md", ".markdown", ".pdf", ".docx"}:
+        _, text = extract_text_from_file(filename, raw_bytes)
+        return text[:40000]
+    if ext in {".csv", ".json"}:
+        for enc in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
+            try:
+                return clean_extracted_text(raw_bytes.decode(enc))[:40000]
+            except Exception:
+                continue
+        raise ValueError(f"امکان رمزگشایی فایل «{filename}» وجود ندارد.")
+    if ext == ".xlsx":
+        txt = _extract_xlsx_text(raw_bytes, filename)
+        if not txt:
+            raise ValueError(f"از فایل اکسل «{filename}» داده‌ای استخراج نشد.")
+        return txt
+    raise ValueError("فرمت فایل پشتیبانی نمی‌شود. فرمت‌های مجاز: PDF, DOCX, XLSX, CSV, TXT, MD")
 
 
 def get_exercise_client_summary(exercise_id: str) -> Dict[str, Any]:

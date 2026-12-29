@@ -237,6 +237,13 @@ const api = {
     },
     submitCourseExercise: (courseId, exerciseId, payload) =>
         api.post(`/courses/${courseId}/exercises/${exerciseId}/submit`, payload),
+    parseExerciseAnswerFile: (courseId, file) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return api.post(`/courses/${courseId}/exercises/parse-answer-file`, fd, {
+            headers: { 'Content-Type': 'multipart/form-data' }
+        });
+    },
     regradeExerciseSubmission: (courseId, submissionId) =>
         api.post(`/courses/${courseId}/exercises/submissions/${submissionId}/regrade`)
 };

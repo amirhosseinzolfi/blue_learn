@@ -1,6 +1,6 @@
 import json
 from typing import Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
@@ -9,6 +9,7 @@ from app.api.endpoints.auth import get_current_user, is_amir_user
 from app.schemas import ExerciseSubmitRequest
 from app.services.exercise_service import (
     ENTERPRISE_EXERCISES,
+    extract_answer_file_text,
     get_exercise_client_summary,
     get_exercise_meta,
     get_exercises_for_department,
@@ -245,3 +246,22 @@ def regrade_exercise_submission(
     db.commit()
     background_tasks.add_task(run_exercise_grading_background_task, sub.id)
     return {"submission": serialize_submission(sub), "message": "ارزیابی مجدد توسط هوش مصنوعی در صف بررسی قرار گرفت."}
+
+
+@router.post("/courses/{course_id}/exercises/parse-answer-file")
+def parse_exercise_answer_file(
+    course_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Extracts text from an uploaded learner answer file (.pdf, .docx, .xlsx, .csv, .txt, .md)."""
+    _get_authorized_enterprise_course(db, course_id, current_user)
+    if not file or not file.filename:
+        raise HTTPException(status_code=400, detail="هیچ فایلی انتخاب نشده است.")
+    raw_bytes = file.file.read()
+    try:
+        extracted = extract_answer_file_text(file.filename, raw_bytes)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    return {"filename": file.filename, "extracted_text": extracted}
