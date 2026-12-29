@@ -87,3 +87,97 @@ body {
 .animate-bounce-subtle {
     animation: bounce-subtle 2s infinite ease-in-out;
 }
+
+/* Native Dark-Theme Corporate Exercise Document Previews */
+.exercise-doc-preview {
+    color: #cbd5e1;
+    font-size: 13px;
+    line-height: 1.8;
+}
+.exercise-doc-preview h4 {
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 800;
+    margin: 12px 0 8px;
+}
+.exercise-doc-preview h4:first-child {
+    margin-top: 0;
+}
+.exercise-doc-preview p {
+    margin: 6px 0;
+    color: #cbd5e1;
+}
+.exercise-doc-preview b, .exercise-doc-preview strong {
+    color: #f8fafc;
+}
+.exercise-doc-preview ul {
+    margin: 8px 0;
+    padding-right: 18px;
+    list-style-type: disc;
+}
+.exercise-doc-preview li {
+    margin: 4px 0;
+}
+.exercise-doc-preview .tw {
+    overflow-x: auto;
+    margin: 10px 0;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(15, 13, 22, 0.7);
+}
+.exercise-doc-preview table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+.exercise-doc-preview table.wide {
+    min-width: 680px;
+}
+.exercise-doc-preview th, .exercise-doc-preview td {
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    text-align: right;
+    vertical-align: top;
+}
+.exercise-doc-preview thead th {
+    background: rgba(168, 85, 247, 0.12);
+    color: #e9d5ff;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.exercise-doc-preview tbody tr:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+.exercise-doc-preview tr.tot td {
+    background: rgba(16, 185, 129, 0.08);
+    color: #a7f3d0;
+    font-weight: 800;
+}
+.exercise-doc-preview td.n {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.exercise-doc-preview .kv th {
+    width: 34%;
+    color: #c4b5fd;
+    background: rgba(255, 255, 255, 0.02);
+}
+.exercise-doc-preview .msg {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-right: 3px solid #a855f7;
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin: 8px 0;
+}
+.exercise-doc-preview .msg small, .exercise-doc-preview .sm {
+    color: #94a3b8;
+    font-size: 11px;
+}
+.exercise-doc-preview img.ph {
+    max-width: 100%;
+    height: auto;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    margin: 8px 0;
+}

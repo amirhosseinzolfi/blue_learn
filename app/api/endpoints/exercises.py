@@ -1,7 +1,8 @@
 import json
 from typing import Optional
+from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.orm import Session
 
 from app import database, models
@@ -9,8 +10,11 @@ from app.api.endpoints.auth import get_current_user, is_amir_user
 from app.schemas import ExerciseSubmitRequest
 from app.services.exercise_service import (
     ENTERPRISE_EXERCISES,
+    build_exercise_zip_bytes,
     extract_answer_file_text,
     get_exercise_client_summary,
+    get_exercise_detail,
+    get_exercise_file_bytes,
     get_exercise_meta,
     get_exercises_for_department,
     is_enterprise_ai_course,
@@ -151,6 +155,75 @@ def get_exercise_html(
         raise HTTPException(status_code=404, detail="فایل تمرین یافت نشد.")
 
     return HTMLResponse(content=html, media_type="text/html; charset=utf-8")
+
+
+@router.get("/courses/{course_id}/exercises/{exercise_id}/detail")
+def get_exercise_detail_endpoint(
+    course_id: int,
+    exercise_id: str,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Returns extracted, dark-theme-ready exercise content (scenario, docs, 4 steps)."""
+    _get_authorized_enterprise_course(db, course_id, current_user)
+    user_dept = _get_user_department(db, current_user.id)
+    if not _can_access_exercise(exercise_id, user_dept, _can_browse_all_departments(current_user)):
+        raise HTTPException(status_code=403, detail="این تمرین مربوط به دپارتمان شما نیست.")
+
+    detail = get_exercise_detail(exercise_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail="تمرین یافت نشد.")
+    return detail
+
+
+@router.get("/courses/{course_id}/exercises/{exercise_id}/files/{file_idx}")
+def download_exercise_document(
+    course_id: int,
+    exercise_id: str,
+    file_idx: int,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Downloads a single case-study attachment (.xlsx, .pdf, .txt, .jpg) for the exercise."""
+    _get_authorized_enterprise_course(db, course_id, current_user)
+    user_dept = _get_user_department(db, current_user.id)
+    if not _can_access_exercise(exercise_id, user_dept, _can_browse_all_departments(current_user)):
+        raise HTTPException(status_code=403, detail="این تمرین مربوط به دپارتمان شما نیست.")
+
+    res = get_exercise_file_bytes(exercise_id, file_idx)
+    if not res:
+        raise HTTPException(status_code=404, detail="فایل مورد نظر یافت نشد.")
+    filename, raw_bytes = res
+    return Response(
+        content=raw_bytes,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+@router.get("/courses/{course_id}/exercises/{exercise_id}/files.zip")
+def download_exercise_documents_zip(
+    course_id: int,
+    exercise_id: str,
+    include_late: bool = Query(False),
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Downloads the exercise attachments bundled as a ZIP archive."""
+    _get_authorized_enterprise_course(db, course_id, current_user)
+    user_dept = _get_user_department(db, current_user.id)
+    if not _can_access_exercise(exercise_id, user_dept, _can_browse_all_departments(current_user)):
+        raise HTTPException(status_code=403, detail="این تمرین مربوط به دپارتمان شما نیست.")
+
+    res = build_exercise_zip_bytes(exercise_id, include_late=include_late)
+    if not res:
+        raise HTTPException(status_code=404, detail="فایلی برای دانلود یافت نشد.")
+    zip_name, zip_bytes = res
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(zip_name)}"},
+    )
 
 
 @router.post("/courses/{course_id}/exercises/{exercise_id}/submit")

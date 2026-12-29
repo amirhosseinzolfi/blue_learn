@@ -220,20 +220,39 @@ const api = {
         api.get(`/courses/${courseId}/exercises`, {
             params: departmentOverride ? { department_override: departmentOverride } : undefined
         }),
-    fetchCourseExerciseHtml: async (courseId, exerciseId) => {
+    fetchCourseExerciseDetail: (courseId, exerciseId) =>
+        api.get(`/courses/${courseId}/exercises/${exerciseId}/detail`),
+    downloadCourseExerciseFile: async (courseId, exerciseId, fileIdx, fallbackName = 'document') => {
         const token = localStorage.getItem('token');
-        const res = await fetch(`${API_BASE}/courses/${courseId}/exercises/${exerciseId}/html`, {
+        const res = await fetch(`${API_BASE}/courses/${courseId}/exercises/${exerciseId}/files/${fileIdx}`, {
             headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
-        if (!res.ok) {
-            let detail = 'خطا در بارگذاری فایل تمرین';
-            try {
-                const j = await res.json();
-                if (j?.detail) detail = j.detail;
-            } catch {}
-            throw new Error(detail);
-        }
-        return res.text();
+        if (!res.ok) throw new Error('خطا در دانلود فایل');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fallbackName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+    },
+    downloadCourseExerciseZip: async (courseId, exerciseId, includeLate = false) => {
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${API_BASE}/courses/${courseId}/exercises/${exerciseId}/files.zip?include_late=${includeLate ? 'true' : 'false'}`, {
+            headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        });
+        if (!res.ok) throw new Error('خطا در دانلود آرشیو مدارک');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${exerciseId}-files.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
     },
     submitCourseExercise: (courseId, exerciseId, payload) =>
         api.post(`/courses/${courseId}/exercises/${exerciseId}/submit`, payload),

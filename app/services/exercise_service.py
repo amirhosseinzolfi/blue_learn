@@ -1,3 +1,4 @@
+import base64
 import datetime
 import io
 import json
@@ -6,7 +7,8 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 from functools import lru_cache
-from typing import Any, Dict, List, Optional
+from html.parser import HTMLParser
+from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from app import database, models
@@ -439,6 +441,248 @@ def get_exercise_client_summary(exercise_id: str) -> Dict[str, Any]:
         "steps_count": len(steps),
         "files_count": len(parsed.get("files") or []),
     }
+
+
+def _strip_tags(raw_html: str) -> str:
+    txt = re.sub(r"<[^>]+>", " ", raw_html or "")
+    return re.sub(r"\s+", " ", txt).strip()
+
+
+_VOID_HTML_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+}
+
+
+class _TagBlockFinder(HTMLParser):
+    """Finds inner HTML of elements matching a specific id or class without external libs."""
+
+    def __init__(self, target_tag: str, target_id: Optional[str] = None, target_class: Optional[str] = None):
+        super().__init__(convert_charrefs=False)
+        self.target_tag = target_tag
+        self.target_id = target_id
+        self.target_class = target_class
+        self.depth = 0
+        self.capturing = False
+        self.capture_buf: List[str] = []
+        self.results: List[str] = []
+
+    def handle_starttag(self, tag: str, attrs):
+        attr_map = dict(attrs)
+        if self.capturing:
+            if tag.lower() not in _VOID_HTML_TAGS:
+                self.depth += 1
+            self.capture_buf.append(self.get_starttag_text() or f"<{tag}>")
+            return
+        if tag == self.target_tag:
+            id_ok = (self.target_id is None) or (attr_map.get("id") == self.target_id)
+            cls_list = (attr_map.get("class") or "").split()
+            cls_ok = (self.target_class is None) or (self.target_class in cls_list)
+            if id_ok and cls_ok:
+                self.capturing = True
+                self.depth = 1
+                self.capture_buf = []
+
+    def handle_startendtag(self, tag: str, attrs):
+        if self.capturing:
+            self.capture_buf.append(self.get_starttag_text() or f"<{tag}/>")
+
+    def handle_endtag(self, tag: str):
+        if not self.capturing:
+            return
+        self.depth -= 1
+        if self.depth == 0:
+            self.results.append("".join(self.capture_buf))
+            self.capturing = False
+            self.capture_buf = []
+        else:
+            self.capture_buf.append(f"</{tag}>")
+
+    def handle_data(self, data: str):
+        if self.capturing:
+            self.capture_buf.append(data)
+
+    def handle_entityref(self, name: str):
+        if self.capturing:
+            self.capture_buf.append(f"&{name};")
+
+    def handle_charref(self, name: str):
+        if self.capturing:
+            self.capture_buf.append(f"&#{name};")
+
+
+def _extract_block(html: str, tag: str, *, elem_id: Optional[str] = None, class_name: Optional[str] = None) -> str:
+    finder = _TagBlockFinder(tag, target_id=elem_id, target_class=class_name)
+    finder.feed(html)
+    return finder.results[0] if finder.results else ""
+
+
+def _extract_all_blocks(html: str, tag: str, *, class_name: Optional[str] = None) -> List[str]:
+    finder = _TagBlockFinder(tag, target_class=class_name)
+    finder.feed(html)
+    return finder.results
+
+
+@lru_cache(maxsize=32)
+def get_exercise_detail(exercise_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Extracts structured scenario, documents (previews + metadata), and 4 steps
+    from the HTML workbook so the React UI renders everything natively in dark theme.
+    Excludes full answers, sample guides, self-check quizzes, and manual timer clutter.
+    """
+    path = get_exercise_html_path(exercise_id)
+    if not path:
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        raw_html = f.read()
+
+    meta = get_exercise_meta(exercise_id) or {}
+    parsed_json = _parse_exercise_data(exercise_id)
+
+    # Header extraction
+    header_html = _extract_block(raw_html, "header")
+    case_html = _extract_block(header_html, "p", class_name="case")
+    lead_paragraphs = [
+        _strip_tags(p)
+        for p in re.findall(r"<p(?![^>]*class=)[^>]*>(.*?)</p>", header_html, flags=re.S)
+    ]
+
+    # Step 0 (Scenario & Expected Outcomes)
+    s0_html = _extract_block(raw_html, "article", elem_id="s0")
+    s0_pos_part = s0_html.split('<div class="context">', 1)[0]
+    scenario_paragraphs = [
+        p.strip()
+        for p in re.findall(r"<p(?![^>]*class=)[^>]*>(.*?)</p>", s0_pos_part, flags=re.S)
+        if _strip_tags(p)
+    ]
+
+    context_html = _extract_block(s0_html, "div", class_name="context")
+    outcomes_heading = _strip_tags(_extract_block(context_html, "b")) or "در پایان این تمرین دستتان این‌ها را دارد"
+    expected_outcomes = [_strip_tags(li) for li in re.findall(r"<li>(.*?)</li>", context_html, flags=re.S) if _strip_tags(li)]
+
+    # Nav tab labels from <nav id="menu">
+    nav_html = _extract_block(raw_html, "nav", elem_id="menu")
+    nav_labels: Dict[int, str] = {}
+    for idx_m, inner in re.findall(r'<a href="#s(\d+)"[^>]*>(.*?)</a>', nav_html, flags=re.S):
+        main_txt = _strip_tags(re.sub(r"<small>.*?</small>", "", inner, flags=re.S))
+        if main_txt:
+            nav_labels[int(idx_m)] = main_txt
+
+    # Documents (matched by id="d{i}" paired with D.files[i])
+    d_files = parsed_json.get("files") or []
+    documents: List[Dict[str, Any]] = []
+    # Map which step introduces late documents
+    late_doc_step: Dict[int, int] = {}
+    for s_idx, st_obj in enumerate(parsed_json.get("steps") or [], 1):
+        for doc_i in st_obj.get("docs") or []:
+            if doc_i < len(d_files) and d_files[doc_i].get("late"):
+                late_doc_step[doc_i] = s_idx
+
+    for idx, fobj in enumerate(d_files):
+        doc_html = _extract_block(raw_html, "details", elem_id=f"d{idx}")
+        doc_type = _strip_tags(_extract_block(doc_html, "span", class_name="ty")) or "فایل"
+        dt_html = _extract_block(doc_html, "span", class_name="dt")
+        doc_hint = _strip_tags(_extract_block(dt_html, "small"))
+        doc_title = _strip_tags(re.sub(r"<small>.*?</small>", "", dt_html, flags=re.S)) or fobj.get("h") or fobj.get("n")
+        pv_html = _extract_block(doc_html, "div", class_name="pv")
+        if pv_html:
+            # Remove embedded `<div class="solo"><button ...>` inside preview (React renders native download buttons)
+            pv_html = re.sub(r'<div class="solo">.*?</div>', "", pv_html, flags=re.S).strip()
+
+        documents.append({
+            "index": idx,
+            "filename": fobj.get("n", f"file_{idx}"),
+            "heading": fobj.get("h", doc_title),
+            "doc_type": doc_type,
+            "title": doc_title,
+            "hint": doc_hint,
+            "late": bool(fobj.get("late")),
+            "step_index": late_doc_step.get(idx, 0),
+            "preview_html": pv_html,
+            "plain_text": fobj.get("t", ""),
+            "has_download": bool(fobj.get("b")),
+        })
+
+    # Steps 1..4
+    d_steps = parsed_json.get("steps") or []
+    steps_out: List[Dict[str, Any]] = []
+    for i in range(1, len(d_steps) + 1):
+        st_obj = d_steps[i - 1]
+        art_html = _extract_block(raw_html, "article", elem_id=f"s{i}")
+        before_prompt = art_html.split('<label class="mark"', 1)[0]
+
+        meta_html = _extract_block(before_prompt, "div", class_name="meta")
+        meta_spans = [_strip_tags(sp) for sp in re.findall(r"<span>(.*?)</span>", meta_html, flags=re.S)]
+        step_badge = meta_spans[0] if len(meta_spans) >= 1 else nav_labels.get(i, f"گام {i}")
+        duration_hint = meta_spans[1] if len(meta_spans) >= 2 else ""
+
+        step_title = _strip_tags(_extract_block(before_prompt, "h2")) or st_obj.get("title") or f"گام {i}"
+        task_html = _extract_block(before_prompt, "p", class_name="task")
+        task_html = re.sub(r"^\s*<b>[^<]*</b>\s*", "", task_html).strip()
+        where_html = _extract_block(before_prompt, "p", class_name="where")
+        where_text = _strip_tags(re.sub(r"^\s*<b>[^<]*</b>\s*", "", where_html))
+
+        narrative_paragraphs = [
+            p.strip()
+            for p in re.findall(r"<p(?![^>]*class=)[^>]*>(.*?)</p>", before_prompt, flags=re.S)
+            if _strip_tags(p)
+        ]
+
+        steps_out.append({
+            "step": i,
+            "tab_label": nav_labels.get(i, step_badge),
+            "nav_subtitle": st_obj.get("nav", ""),
+            "badge": step_badge,
+            "duration_hint": duration_hint,
+            "title": step_title,
+            "narrative_paragraphs": narrative_paragraphs,
+            "task_html": task_html,
+            "where_text": where_text,
+            "doc_indices": st_obj.get("docs") or [],
+        })
+
+    return {
+        "id": meta.get("id", exercise_id),
+        "title": meta.get("title") or parsed_json.get("title") or exercise_id,
+        "subtitle": meta.get("subtitle") or (lead_paragraphs[0] if lead_paragraphs else ""),
+        "badge": meta.get("badge", ""),
+        "role_label": meta.get("role_label", ""),
+        "case_note_html": case_html.strip(),
+        "scenario_paragraphs": scenario_paragraphs,
+        "outcomes_heading": outcomes_heading,
+        "expected_outcomes": expected_outcomes,
+        "documents": documents,
+        "steps": steps_out,
+    }
+
+
+def get_exercise_file_bytes(exercise_id: str, file_idx: int) -> Optional[Tuple[str, bytes]]:
+    parsed = _parse_exercise_data(exercise_id)
+    files = parsed.get("files") or []
+    if file_idx < 0 or file_idx >= len(files):
+        return None
+    fobj = files[file_idx]
+    b64 = fobj.get("b") or ""
+    if not b64:
+        return None
+    return fobj.get("n", f"file_{file_idx}"), base64.b64decode(b64)
+
+
+def build_exercise_zip_bytes(exercise_id: str, include_late: bool = False) -> Optional[Tuple[str, bytes]]:
+    parsed = _parse_exercise_data(exercise_id)
+    files = parsed.get("files") or []
+    selected = [f for f in files if include_late or not f.get("late")]
+    if not selected:
+        selected = files
+    if not selected:
+        return None
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fobj in selected:
+            b64 = fobj.get("b") or ""
+            if b64:
+                zf.writestr(fobj.get("n", "file.bin"), base64.b64decode(b64))
+    return f"{exercise_id}-files.zip", buf.getvalue()
 
 
 def build_exercise_rubric_for_ai(exercise_id: str) -> str:

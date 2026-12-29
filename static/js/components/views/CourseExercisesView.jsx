@@ -1,30 +1,31 @@
 function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, showToast, onStatsUpdated }) {
     const { useState, useEffect, useRef } = React;
     const {
-        ChevronRight, Sparkles, CheckCircle, Loader2, Trophy, FileText, Target,
-        Award, Send, RefreshCw, Maximize, Minimize, Layers, User, Settings, ChevronDown, ChevronUp, X
+        ChevronRight, ChevronLeft, Sparkles, CheckCircle, Loader2, Trophy, FileText, Target,
+        Award, Send, RefreshCw, Layers, Settings, ChevronDown, ChevronUp, Copy, X, BookOpen
     } = window.Icons;
 
     const [loading, setLoading] = useState(true);
     const [data, setData] = useState(null);
     const [deptFilter, setDeptFilter] = useState('');
     const [selectedExId, setSelectedExId] = useState(null);
-    const [isFullscreen, setIsFullscreen] = useState(false);
 
-    // Iframe state
-    const iframeRef = useRef(null);
-    const [iframeUrl, setIframeUrl] = useState('');
-    const [htmlLoading, setHtmlLoading] = useState(false);
-    const [htmlError, setHtmlError] = useState('');
+    // Extracted structured content for the selected exercise
+    const [detail, setDetail] = useState(null);
+    const [detailLoading, setDetailLoading] = useState(false);
 
-    // Clean, single-panel answer upload & submission state
-    const [answerText, setAnswerText] = useState('');
+    // Active tab: 'overview' | 'step-1' | 'step-2' | 'step-3' | 'step-4' | 'submit'
+    const [activeTab, setActiveTab] = useState('overview');
+    const [openDocIndices, setOpenDocIndices] = useState({});
+    const [downloadingId, setDownloadingId] = useState(null);
+
+    // Learner answers: one prompt answer per step (1..4) + optional extra output/file
+    const [stepPrompts, setStepPrompts] = useState({ '1': '', '2': '', '3': '', '4': '' });
+    const [extraNotes, setExtraNotes] = useState('');
     const [uploadedFileName, setUploadedFileName] = useState('');
     const [uploadedFileText, setUploadedFileText] = useState('');
     const [parsingFile, setParsingFile] = useState(false);
     const [dragOver, setDragOver] = useState(false);
-    const [stepPrompts, setStepPrompts] = useState({ '1': '', '2': '', '3': '', '4': '' });
-    const [showStepPrompts, setShowStepPrompts] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [justSubmittedNotice, setJustSubmittedNotice] = useState('');
     const [regrading, setRegrading] = useState(false);
@@ -57,72 +58,63 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
     const activeEx = exercises.find(e => e.id === selectedExId) || exercises[0] || null;
     const latestSub = activeEx?.latest_submission || null;
 
-    // Load authenticated simplified HTML into a same-origin Blob URL for the iframe
+    // Fetch structured JSON for active exercise
     useEffect(() => {
         let cancelled = false;
-        let objectUrl = '';
         if (!course?.id || !activeEx?.id) {
-            setIframeUrl('');
+            setDetail(null);
             return;
         }
-        setHtmlLoading(true);
-        setHtmlError('');
-        api.fetchCourseExerciseHtml(course.id, activeEx.id)
-            .then((html) => {
+        setDetailLoading(true);
+        api.fetchCourseExerciseDetail(course.id, activeEx.id)
+            .then((res) => {
                 if (cancelled) return;
-                const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-                objectUrl = URL.createObjectURL(blob);
-                setIframeUrl(objectUrl);
+                setDetail(res);
+                setOpenDocIndices({ 0: true });
             })
             .catch((err) => {
                 if (cancelled) return;
-                setHtmlError(err?.message || 'خطا در بارگذاری تمرین');
-                setIframeUrl('');
+                if (showToast) showToast(err?.response?.data?.detail || 'خطا در بارگذاری جزئیات تمرین', 'error');
             })
             .finally(() => {
-                if (!cancelled) setHtmlLoading(false);
+                if (!cancelled) setDetailLoading(false);
             });
-
-        return () => {
-            cancelled = true;
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-        };
+        return () => { cancelled = true; };
     }, [course?.id, activeEx?.id]);
 
-    const readPromptsFromWorkbook = () => {
-        if (!activeEx?.id) return { '1': '', '2': '', '3': '', '4': '' };
-        const exId = activeEx.id;
-        let doc = null;
-        try {
-            doc = iframeRef.current?.contentDocument || iframeRef.current?.contentWindow?.document || null;
-        } catch {
-            doc = null;
-        }
-        const collected = { ...stepPrompts };
-        ['1', '2', '3', '4'].forEach((k) => {
-            const fromDom = (doc?.getElementById(`w${k}`)?.value || '').trim();
-            const fromLs = (localStorage.getItem(`kr-${exId}-w${k}`) || '').trim();
-            const best = fromDom || fromLs || collected[k] || '';
-            collected[k] = best.trim();
-        });
-        return collected;
-    };
+    // Load saved prompt drafts for each step when switching exercise
+    const draftKey = (exId, k) => `karansa_ex_${course?.id}_${exId}_step_${k}`;
+    const notesKey = (exId) => `karansa_ex_${course?.id}_${exId}_notes`;
 
     useEffect(() => {
         setJustSubmittedNotice('');
-        setAnswerText('');
         setUploadedFileName('');
         setUploadedFileText('');
-        setShowStepPrompts(false);
+        setActiveTab('overview');
         if (activeEx?.id) {
-            const exId = activeEx.id;
-            const initial = { '1': '', '2': '', '3': '', '4': '' };
+            const loaded = { '1': '', '2': '', '3': '', '4': '' };
             ['1', '2', '3', '4'].forEach((k) => {
-                initial[k] = (localStorage.getItem(`kr-${exId}-w${k}`) || '').trim();
+                loaded[k] = localStorage.getItem(draftKey(activeEx.id, k)) || localStorage.getItem(`kr-${activeEx.id}-w${k}`) || '';
             });
-            setStepPrompts(initial);
+            setStepPrompts(loaded);
+            setExtraNotes(localStorage.getItem(notesKey(activeEx.id)) || '');
         }
     }, [activeEx?.id]);
+
+    const updateStepPrompt = (stepNum, val) => {
+        const k = String(stepNum);
+        setStepPrompts(prev => ({ ...prev, [k]: val }));
+        if (activeEx?.id) {
+            try { localStorage.setItem(draftKey(activeEx.id, k), val); } catch {}
+        }
+    };
+
+    const updateExtraNotes = (val) => {
+        setExtraNotes(val);
+        if (activeEx?.id) {
+            try { localStorage.setItem(notesKey(activeEx.id), val); } catch {}
+        }
+    };
 
     // Poll gently while latest submission is pending AI grading
     useEffect(() => {
@@ -133,6 +125,48 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
         }, 4500);
         return () => clearInterval(timer);
     }, [latestSub?.id, latestSub?.status, deptFilter]);
+
+    const copyStepWithDocs = async (stepObj) => {
+        const promptTxt = (stepPrompts[String(stepObj.step)] || '').trim();
+        if (!promptTxt) {
+            if (showToast) showToast('ابتدا متن پرامپت خود را در کادر این گام بنویسید.', 'error');
+            return;
+        }
+        const docs = (detail?.documents || []).filter(d => (stepObj.doc_indices || []).includes(d.index));
+        let fullText = promptTxt;
+        if (docs.length > 0) {
+            fullText += '\n\nداده‌های این تمرین ساختگی است. مدارک مرتبط:\n\n' +
+                docs.map(d => `=== ${d.heading || d.title} (${d.filename}) ===\n${d.plain_text || ''}`).join('\n\n');
+        }
+        try {
+            await navigator.clipboard.writeText(fullText);
+            if (showToast) showToast('پرامپت و متن مدارک این گام کپی شد.');
+        } catch {
+            if (showToast) showToast('امکان کپی خودکار نبود؛ متن را دستی انتخاب کنید.', 'error');
+        }
+    };
+
+    const handleDownloadFile = async (doc) => {
+        setDownloadingId(`f-${doc.index}`);
+        try {
+            await api.downloadCourseExerciseFile(course.id, activeEx.id, doc.index, doc.filename);
+        } catch (err) {
+            if (showToast) showToast(err?.message || 'خطا در دانلود فایل', 'error');
+        } finally {
+            setDownloadingId(null);
+        }
+    };
+
+    const handleDownloadZip = async (includeLate = false) => {
+        setDownloadingId('zip');
+        try {
+            await api.downloadCourseExerciseZip(course.id, activeEx.id, includeLate);
+        } catch (err) {
+            if (showToast) showToast(err?.message || 'خطا در دانلود فایل ZIP', 'error');
+        } finally {
+            setDownloadingId(null);
+        }
+    };
 
     const handleUploadFile = async (file) => {
         if (!file || !course?.id) return;
@@ -153,36 +187,32 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
         e.preventDefault();
         if (!activeEx?.id) return;
 
-        const mergedPrompts = readPromptsFromWorkbook();
-        setStepPrompts(mergedPrompts);
-
-        let spentSeconds = 0;
-        try {
-            spentSeconds = parseInt(localStorage.getItem(`kr-${activeEx.id}-t`) || '0', 10) || 0;
-        } catch {}
-
-        const hasStepPrompt = Object.values(mergedPrompts).some(v => (v || '').trim().length > 0);
-        const cleanAnswer = (answerText || '').trim();
+        const cleanedPrompts = {};
+        ['1', '2', '3', '4'].forEach((k) => {
+            const v = (stepPrompts[k] || '').trim();
+            if (v) cleanedPrompts[k] = v;
+        });
+        const cleanNotes = (extraNotes || '').trim();
         const cleanFile = (uploadedFileText || '').trim();
 
-        if (!cleanAnswer && !cleanFile && !hasStepPrompt) {
-            if (showToast) showToast('لطفاً پاسخ خود را در کادر بنویسید یا فایل جواب را بارگذاری کنید.', 'error');
+        if (Object.keys(cleanedPrompts).length === 0 && !cleanNotes && !cleanFile) {
+            if (showToast) showToast('لطفاً حداقل در یکی از گام‌ها پرامپت خود را بنویسید یا فایل جواب را بارگذاری کنید.', 'error');
             return;
         }
 
         setSubmitting(true);
         try {
             const res = await api.submitCourseExercise(course.id, activeEx.id, {
-                step_prompts: mergedPrompts,
+                step_prompts: cleanedPrompts,
                 own_prompt: '',
-                ai_outputs_or_notes: cleanAnswer,
+                ai_outputs_or_notes: cleanNotes,
                 imported_report_text: cleanFile ? `[فایل بارگذاری‌شده: ${uploadedFileName}]\n${cleanFile}` : '',
                 self_check_summary: {},
-                spent_seconds: spentSeconds,
+                spent_seconds: 0,
             });
             setJustSubmittedNotice(
                 res?.message ||
-                'پاسخ‌های شما ثبت شد. تمرین شما توسط هوش مصنوعی نمره‌دهی خواهد شد و نمره همراه با نقاط ضعف به‌صورت کلیدواژه در پروفایل شما نمایش داده می‌شود.'
+                'پاسخ‌های شما با موفقیت ثبت شد. تمرین توسط هوش مصنوعی نمره‌دهی خواهد شد و نمره همراه با نقاط ضعف به‌صورت کلیدواژه در پروفایل شما نمایش داده می‌شود.'
             );
             if (showToast) showToast('پاسخ‌ها ارسال شد — نمره به‌زودی در پروفایل شما ثبت می‌شود.');
             await loadExercises(deptFilter || null, true);
@@ -207,85 +237,161 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
         }
     };
 
+    const renderDocList = (docsList) => {
+        if (!docsList || docsList.length === 0) return null;
+        return (
+            <div className="space-y-2.5">
+                {docsList.map((doc) => {
+                    const isOpen = !!openDocIndices[doc.index];
+                    return (
+                        <div key={doc.index} className="rounded-2xl bg-white/[0.02] border border-white/[0.07] overflow-hidden transition-all">
+                            <div className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+                                <button
+                                    type="button"
+                                    onClick={() => setOpenDocIndices(p => ({ ...p, [doc.index]: !p[doc.index] }))}
+                                    className="flex items-center gap-3 text-right flex-1 min-w-0 group"
+                                >
+                                    <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-lg bg-primary/15 border border-primary/25 text-purple-200 shrink-0">
+                                        {doc.doc_type}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                        <div className="text-xs md:text-sm font-bold text-slate-100 group-hover:text-primary transition-colors truncate">
+                                            {doc.title}
+                                        </div>
+                                        {doc.hint && (
+                                            <div className="text-[11px] text-slate-400 truncate mt-0.5">{doc.hint}</div>
+                                        )}
+                                    </div>
+                                    {isOpen ? <ChevronUp size={16} className="text-slate-400 shrink-0" /> : <ChevronDown size={16} className="text-slate-400 shrink-0" />}
+                                </button>
+
+                                {doc.has_download && (
+                                    <button
+                                        type="button"
+                                        disabled={downloadingId === `f-${doc.index}`}
+                                        onClick={() => handleDownloadFile(doc)}
+                                        className="px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-primary/20 border border-white/[0.08] hover:border-primary/35 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1.5 shrink-0 transition-all"
+                                    >
+                                        {downloadingId === `f-${doc.index}` ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} className="text-cyan-400" />}
+                                        <span>دانلود {doc.filename?.split('.').pop()?.toUpperCase()}</span>
+                                    </button>
+                                )}
+                            </div>
+
+                            {isOpen && doc.preview_html && (
+                                <div className="px-4 pb-4 pt-2 border-t border-white/[0.05] bg-black/20">
+                                    <div
+                                        className="exercise-doc-preview"
+                                        dangerouslySetInnerHTML={{ __html: doc.preview_html }}
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    };
+
     if (loading) {
         return (
             <div className="min-h-[65vh] flex flex-col items-center justify-center gap-4">
                 <Loader2 size={36} className="text-primary animate-spin" />
-                <p className="text-sm font-bold text-slate-300">در حال بارگذاری صفحه تمرین...</p>
+                <p className="text-sm font-bold text-slate-300">در حال بارگذاری تمرین عملی دپارتمان...</p>
             </div>
         );
     }
 
-    const filledPromptCount = Object.values(stepPrompts).filter(v => (v || '').trim().length > 0).length;
+    const steps = detail?.steps || [];
+    const allDocs = detail?.documents || [];
+    const initialDocs = allDocs.filter(d => !d.late);
+    const completedStepsCount = steps.filter(s => (stepPrompts[String(s.step)] || '').trim().length > 0).length;
+    const activeStepObj = activeTab.startsWith('step-') ? steps.find(s => `step-${s.step}` === activeTab) : null;
 
     return (
         <div className="flex flex-col gap-5 animate-in fade-in duration-300">
-            {/* Compact Header */}
-            <div className="bg-dark-lighter/80 backdrop-blur-xl border border-primary/20 rounded-3xl p-5 md:p-6 shadow-xl">
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                    <button
-                        type="button"
-                        onClick={onBack}
-                        className="inline-flex items-center gap-2 text-slate-300 hover:text-white text-xs md:text-sm font-bold bg-dark-lightest/60 hover:bg-dark-lightest px-3.5 py-2 rounded-xl border border-white/[0.08] transition-all group"
-                    >
-                        <ChevronRight size={17} className="group-hover:translate-x-1 transition-transform" />
-                        <span>بازگشت به دوره</span>
-                    </button>
+            {/* Hero Header */}
+            <div className="relative bg-dark-lighter/80 backdrop-blur-xl border border-primary/25 rounded-[2rem] p-6 md:p-7 overflow-hidden shadow-2xl">
+                <div className="absolute -top-24 -left-24 w-72 h-72 bg-primary/15 blur-[110px] rounded-full pointer-events-none" />
+                <div className="absolute -bottom-24 -right-24 w-72 h-72 bg-indigo-500/15 blur-[110px] rounded-full pointer-events-none" />
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        {data?.can_browse_all && (
-                            <select
-                                value={deptFilter}
-                                onChange={(e) => setDeptFilter(e.target.value)}
-                                className="bg-dark-lightest/90 border border-primary/30 text-slate-200 text-xs font-bold rounded-xl px-3 py-2 focus:outline-none focus:border-primary"
-                            >
-                                <option value="">دپارتمان من ({data.user_department || 'تعیین‌نشده'})</option>
-                                <option value="__ALL__">همه تمرین‌ها (۱۳ تمرین)</option>
-                                {(data.available_departments || []).map(d => (
-                                    <option key={d} value={d}>{d}</option>
-                                ))}
-                            </select>
-                        )}
+                <div className="relative z-10 flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <button
                             type="button"
-                            onClick={onOpenProfile}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-all"
+                            onClick={onBack}
+                            className="inline-flex items-center gap-2 text-slate-300 hover:text-white text-xs md:text-sm font-bold bg-dark-lightest/60 hover:bg-dark-lightest px-4 py-2 rounded-xl border border-white/[0.08] transition-all group"
                         >
-                            <Trophy size={14} />
-                            <span>مشاهده نمره در پروفایل</span>
+                            <ChevronRight size={17} className="group-hover:translate-x-1 transition-transform" />
+                            <span>بازگشت به صفحه دوره</span>
                         </button>
-                    </div>
-                </div>
 
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div>
-                        <h1 className="text-xl md:text-2xl font-black text-white">
-                            تمرین عملی دپارتمان{' '}
-                            {data?.active_department && (
-                                <span className="bg-gradient-to-l from-primary to-cyan-300 bg-clip-text text-transparent">
-                                    {data.active_department}
-                                </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {data?.can_browse_all && (
+                                <select
+                                    value={deptFilter}
+                                    onChange={(e) => setDeptFilter(e.target.value)}
+                                    className="bg-dark-lightest/90 border border-primary/30 text-slate-200 text-xs font-bold rounded-xl px-3 py-2 focus:outline-none focus:border-primary"
+                                >
+                                    <option value="">دپارتمان من ({data.user_department || 'تعیین‌نشده'})</option>
+                                    <option value="__ALL__">همه تمرین‌ها (۱۳ تمرین)</option>
+                                    {(data.available_departments || []).map(d => (
+                                        <option key={d} value={d}>{d}</option>
+                                    ))}
+                                </select>
                             )}
-                        </h1>
-                        <p className="text-xs text-slate-400 mt-1">
-                            دوره {data?.course_title || course?.short_title || course?.title}
-                        </p>
+                            <button
+                                type="button"
+                                onClick={onOpenProfile}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-all"
+                            >
+                                <Trophy size={14} />
+                                <span>مشاهده نمره در پروفایل</span>
+                            </button>
+                        </div>
                     </div>
 
-                    {/* Clear 3-Step Visual Guide */}
-                    {exercises.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                            <span className="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.06] text-slate-300">۱. دانلود مدارک و انجام تمرین</span>
-                            <span className="text-slate-600">←</span>
-                            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">۲. بارگذاری جواب در کادر ارسال</span>
-                            <span className="text-slate-600">←</span>
-                            <span className="px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/25 text-purple-200">۳. ثبت نمره در پروفایل</span>
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+                        <div>
+                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/15 border border-primary/30 text-purple-200 text-[11px] font-bold mb-2">
+                                <Sparkles size={12} className="text-primary" />
+                                <span>
+                                    {data?.course_title || course?.short_title || course?.title}
+                                    {data?.active_department ? ` · دپارتمان ${data.active_department}` : ''}
+                                </span>
+                            </div>
+                            <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight">
+                                {detail?.title || activeEx?.title || 'تمرین عملی دپارتمان'}
+                            </h1>
+                            {(detail?.subtitle || activeEx?.subtitle) && (
+                                <p className="text-xs md:text-sm text-slate-300 mt-1.5 leading-relaxed max-w-3xl">
+                                    {detail?.subtitle || activeEx?.subtitle}
+                                </p>
+                            )}
                         </div>
-                    )}
+
+                        {steps.length > 0 && (
+                            <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white/[0.03] border border-white/[0.07] shrink-0">
+                                <div className="text-right">
+                                    <div className="text-[10px] text-slate-400">پرامپت‌های نوشته‌شده</div>
+                                    <div className="text-sm font-black text-white">
+                                        {completedStepsCount} از {steps.length} گام
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('submit')}
+                                    className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/35 text-emerald-300 text-xs font-extrabold transition-all"
+                                >
+                                    ارسال نهایی
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </div>
 
-            {/* No Department Selected State */}
+            {/* No Department State */}
             {!data?.has_department && (
                 <div className="bg-dark-lighter/80 border border-amber-500/30 rounded-3xl p-8 text-center flex flex-col items-center gap-3">
                     <Settings size={28} className="text-amber-300" />
@@ -303,7 +409,6 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                 </div>
             )}
 
-            {/* Management fallback banner */}
             {data?.is_management_fallback && (
                 <div className="px-4 py-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 text-xs text-indigo-200 flex items-center gap-2.5">
                     <Layers size={16} className="text-indigo-400 shrink-0" />
@@ -311,7 +416,7 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                 </div>
             )}
 
-            {/* Exercise Switcher (only shown if more than 1 exercise for this department) */}
+            {/* Multi-Exercise Switcher */}
             {exercises.length > 1 && (
                 <div className={`grid gap-2.5 ${exercises.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-3'}`}>
                     {exercises.map((ex) => {
@@ -345,7 +450,7 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                 </div>
             )}
 
-            {/* Submission Notification & Grading Status Card */}
+            {/* Submission Notice / AI Evaluation Card */}
             {(justSubmittedNotice || latestSub) && activeEx && (
                 <div className={`rounded-3xl border p-5 shadow-lg ${
                     latestSub?.status === 'graded'
@@ -434,204 +539,429 @@ function CourseExercisesView({ course, onBack, onOpenProfile, onOpenSettings, sh
                 </div>
             )}
 
-            {/* Clean Side-by-Side Workspace: Simplified Workbook (Right) + Unmistakable Answer Upload Box (Left) */}
+            {/* Native Step Tabs & Content */}
             {activeEx && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                    {/* Right Column: Simplified Exercise Workbook */}
-                    <div className={isFullscreen ? 'fixed inset-4 z-[90] bg-[#f6f7f9] rounded-3xl overflow-hidden shadow-2xl border border-primary/40 flex flex-col' : 'lg:col-span-7 bg-dark-lighter/80 border border-white/[0.07] rounded-3xl overflow-hidden shadow-xl'}>
-                        <div className="px-4 py-3 border-b border-white/[0.06] bg-white/[0.02] flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                                <FileText size={16} className="text-primary shrink-0" />
-                                <span className={`text-xs font-extrabold truncate ${isFullscreen ? 'text-slate-900' : 'text-white'}`}>
-                                    {activeEx.title}
-                                </span>
-                            </div>
+                detailLoading ? (
+                    <div className="bg-dark-lighter/80 border border-white/[0.06] rounded-3xl p-12 flex flex-col items-center justify-center gap-3">
+                        <Loader2 size={28} className="text-primary animate-spin" />
+                        <span className="text-xs text-slate-400">در حال آماده‌سازی مراحل و مدارک تمرین...</span>
+                    </div>
+                ) : detail ? (
+                    <div className="flex flex-col gap-5">
+                        {/* Step Navigation Tabs */}
+                        <div className="bg-dark-lighter/80 border border-white/[0.06] rounded-2xl p-2 flex items-center gap-2 overflow-x-auto">
                             <button
                                 type="button"
-                                onClick={() => setIsFullscreen(v => !v)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
-                                    isFullscreen
-                                        ? 'bg-slate-800 text-white'
-                                        : 'bg-white/[0.05] hover:bg-white/[0.1] text-slate-300'
+                                onClick={() => setActiveTab('overview')}
+                                className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 transition-all ${
+                                    activeTab === 'overview'
+                                        ? 'bg-primary text-white shadow-lg shadow-primary/25'
+                                        : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
                                 }`}
                             >
-                                {isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
-                                <span>{isFullscreen ? 'بستن تمام‌صفحه' : 'تمام‌صفحه'}</span>
-                            </button>
-                        </div>
-
-                        {htmlLoading ? (
-                            <div className="h-[68vh] flex flex-col items-center justify-center gap-3">
-                                <Loader2 size={28} className="text-primary animate-spin" />
-                                <span className="text-xs text-slate-400">در حال آماده‌سازی تمرین...</span>
-                            </div>
-                        ) : htmlError ? (
-                            <div className="h-64 flex items-center justify-center text-rose-300 text-sm">{htmlError}</div>
-                        ) : iframeUrl ? (
-                            <iframe
-                                ref={iframeRef}
-                                src={iframeUrl}
-                                title={activeEx.title}
-                                className={`w-full border-0 bg-[#f6f7f9] ${isFullscreen ? 'flex-1 h-full' : 'h-[74vh] min-h-[560px]'}`}
-                            />
-                        ) : null}
-                    </div>
-
-                    {/* Left Column: Crystal-Clear Sticky Answer Upload & Submission Panel */}
-                    <div className="lg:col-span-5 lg:sticky lg:top-6 bg-dark-lighter/90 border-2 border-emerald-500/35 rounded-3xl p-5 md:p-6 shadow-[0_15px_45px_-12px_rgba(16,185,129,0.2)]">
-                        <div className="flex items-center gap-3 pb-4 mb-4 border-b border-white/[0.07]">
-                            <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/35 flex items-center justify-center text-emerald-300 shrink-0">
-                                <Send size={18} />
-                            </div>
-                            <div>
-                                <h2 className="text-base font-black text-white">بارگذاری و ارسال جواب شما</h2>
-                                <p className="text-[11px] text-slate-400 mt-0.5">
-                                    جواب خود را اینجا بنویسید یا فایل آن را آپلود کنید
-                                </p>
-                            </div>
-                        </div>
-
-                        <form onSubmit={handleSubmit} className="space-y-4">
-                            {/* 1. Prominent File Drop / Upload Box */}
-                            <div>
-                                <label className="block text-xs font-bold text-slate-200 mb-2">
-                                    ۱. بارگذاری فایل جواب (اختیاری)
-                                </label>
-                                <input
-                                    ref={answerFileRef}
-                                    type="file"
-                                    accept=".pdf,.docx,.xlsx,.csv,.txt,.md"
-                                    onChange={(e) => {
-                                        const f = e.target.files?.[0];
-                                        if (f) handleUploadFile(f);
-                                        e.target.value = '';
-                                    }}
-                                    className="hidden"
-                                />
-                                <div
-                                    onClick={() => !parsingFile && answerFileRef.current?.click()}
-                                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                                    onDragLeave={() => setDragOver(false)}
-                                    onDrop={(e) => {
-                                        e.preventDefault();
-                                        setDragOver(false);
-                                        const f = e.dataTransfer?.files?.[0];
-                                        if (f) handleUploadFile(f);
-                                    }}
-                                    className={`rounded-2xl border-2 border-dashed p-5 text-center cursor-pointer transition-all ${
-                                        dragOver
-                                            ? 'border-emerald-400 bg-emerald-500/15'
-                                            : uploadedFileName
-                                                ? 'border-emerald-500/45 bg-emerald-500/[0.07]'
-                                                : 'border-white/15 hover:border-emerald-400/50 bg-white/[0.02] hover:bg-emerald-500/[0.04]'
-                                    }`}
-                                >
-                                    {parsingFile ? (
-                                        <div className="flex flex-col items-center gap-2 py-1">
-                                            <Loader2 size={22} className="text-emerald-400 animate-spin" />
-                                            <span className="text-xs font-bold text-slate-200">در حال خواندن فایل جواب...</span>
-                                        </div>
-                                    ) : uploadedFileName ? (
-                                        <div className="flex items-center justify-between gap-2 text-right">
-                                            <div className="flex items-center gap-2.5 min-w-0">
-                                                <CheckCircle size={18} className="text-emerald-400 shrink-0" />
-                                                <div className="min-w-0">
-                                                    <p className="text-xs font-extrabold text-emerald-200 truncate">{uploadedFileName}</p>
-                                                    <p className="text-[10px] text-slate-400">فایل آماده ارسال است — برای تغییر کلیک کنید</p>
-                                                </div>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    setUploadedFileName('');
-                                                    setUploadedFileText('');
-                                                }}
-                                                className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 shrink-0"
-                                                title="حذف فایل"
-                                            >
-                                                <X size={14} />
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-1.5">
-                                            <FileText size={24} className="mx-auto text-emerald-400" />
-                                            <p className="text-xs font-extrabold text-white">برای انتخاب فایل کلیک کنید یا فایل را اینجا رها کنید</p>
-                                            <p className="text-[10px] text-slate-400">فرمت‌های مجاز: اکسل (XLSX)، PDF، Word (DOCX)، متن (TXT) و CSV</p>
-                                        </div>
-                                    )}
+                                <BookOpen size={14} />
+                                <div className="text-right">
+                                    <div>پرونده و مدارک</div>
                                 </div>
-                            </div>
+                            </button>
 
-                            {/* 2. Single Clear Main Answer Box */}
-                            <div>
-                                <label className="block text-xs font-bold text-slate-200 mb-2">
-                                    ۲. متن پاسخ، خروجی هوش مصنوعی یا پرامپت نهایی شما
-                                </label>
-                                <textarea
-                                    rows={7}
-                                    value={answerText}
-                                    onChange={(e) => setAnswerText(e.target.value)}
-                                    placeholder="جواب نهایی، جدول‌ها، نتایج یا پرامپت‌هایی که با آن‌ها به پاسخ رسیدید را اینجا بنویسید یا Paste کنید..."
-                                    className="w-full bg-dark border border-white/10 focus:border-emerald-400 rounded-2xl px-4 py-3 text-xs text-slate-100 leading-relaxed focus:outline-none resize-y"
-                                />
-                            </div>
-
-                            {/* 3. Optional Minimal Auto-Synced Prompts Accordion */}
-                            <div className="rounded-2xl bg-white/[0.02] border border-white/[0.06] px-3.5 py-2.5">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        const latest = readPromptsFromWorkbook();
-                                        setStepPrompts(latest);
-                                        setShowStepPrompts(v => !v);
-                                    }}
-                                    className="w-full flex items-center justify-between text-[11px] font-bold text-slate-300 hover:text-white"
-                                >
-                                    <span>
-                                        پرامپت‌های نوشته‌شده در گام‌های تمرین ({filledPromptCount > 0 ? `${filledPromptCount} گام دریافت‌شده` : 'اختیاری'})
-                                    </span>
-                                    {showStepPrompts ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                                </button>
-                                {showStepPrompts && (
-                                    <div className="mt-3 space-y-2.5 pt-2.5 border-t border-white/[0.06]">
-                                        {(activeEx.steps || []).map((st) => {
-                                            const k = String(st.step);
-                                            return (
-                                                <div key={k} className="space-y-1">
-                                                    <label className="text-[10px] font-bold text-slate-400 block">
-                                                        گام {st.step}: {st.nav || st.title}
-                                                    </label>
-                                                    <textarea
-                                                        rows={2}
-                                                        value={stepPrompts[k] || ''}
-                                                        onChange={(e) => setStepPrompts(p => ({ ...p, [k]: e.target.value }))}
-                                                        placeholder={`پرامپت گام ${st.step}...`}
-                                                        className="w-full bg-dark border border-white/[0.08] focus:border-primary rounded-xl px-3 py-2 text-[11px] text-slate-200 focus:outline-none resize-y"
-                                                    />
+                            {steps.map((st) => {
+                                const tabId = `step-${st.step}`;
+                                const isActive = activeTab === tabId;
+                                const isFilled = (stepPrompts[String(st.step)] || '').trim().length > 0;
+                                return (
+                                    <button
+                                        key={st.step}
+                                        type="button"
+                                        onClick={() => setActiveTab(tabId)}
+                                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 transition-all border ${
+                                            isActive
+                                                ? 'bg-primary text-white border-primary shadow-lg shadow-primary/25'
+                                                : isFilled
+                                                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200 hover:bg-emerald-500/15'
+                                                    : 'bg-white/[0.02] border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
+                                        }`}
+                                    >
+                                        {isFilled && (
+                                            <CheckCircle size={13} className={isActive ? 'text-white' : 'text-emerald-400'} />
+                                        )}
+                                        <div className="text-right leading-tight">
+                                            <div>{st.tab_label || `گام ${st.step}`}</div>
+                                            {st.nav_subtitle && (
+                                                <div className={`text-[10px] font-normal mt-0.5 ${isActive ? 'text-purple-100' : 'text-slate-500'}`}>
+                                                    {st.nav_subtitle}
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* 4. Clear Notice + Submit CTA */}
-                            <div className="rounded-xl bg-primary/[0.08] border border-primary/20 p-3 text-[11px] text-slate-300 leading-relaxed">
-                                پس از ارسال، پاسخ‌ها توسط هوش مصنوعی نمره‌دهی می‌شود و نمره + نقاط ضعف (کلیدواژه‌ای) در پروفایل شما نمایش داده خواهد شد.
-                            </div>
+                                            )}
+                                        </div>
+                                    </button>
+                                );
+                            })}
 
                             <button
-                                type="submit"
-                                disabled={submitting || parsingFile}
-                                className="w-full py-3.5 rounded-2xl bg-gradient-to-l from-emerald-500 to-teal-500 hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(16,185,129,0.3)] transition-all disabled:opacity-50"
+                                type="button"
+                                onClick={() => setActiveTab('submit')}
+                                className={`mr-auto px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 shrink-0 transition-all ${
+                                    activeTab === 'submit'
+                                        ? 'bg-gradient-to-l from-emerald-500 to-teal-500 text-white shadow-lg'
+                                        : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30'
+                                }`}
                             >
-                                {submitting ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
-                                <span>ارسال نهایی جواب برای نمره‌دهی</span>
+                                <Send size={14} />
+                                <span>ارسال نهایی ({completedStepsCount}/{steps.length})</span>
                             </button>
-                        </form>
+                        </div>
+
+                        {/* TAB 0: Overview & Case Files */}
+                        {activeTab === 'overview' && (
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                                <div className="lg:col-span-5 space-y-5">
+                                    <div className="bg-dark-lighter/80 border border-white/[0.07] rounded-3xl p-6 space-y-4 shadow-xl">
+                                        <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+                                            <Target size={18} className="text-primary" /> موقعیت و صورت مسئله
+                                        </h2>
+                                        {detail.case_note_html && (
+                                            <div
+                                                className="px-4 py-2.5 rounded-xl bg-primary/10 border border-primary/25 text-xs text-purple-200 leading-relaxed"
+                                                dangerouslySetInnerHTML={{ __html: detail.case_note_html }}
+                                            />
+                                        )}
+                                        <div className="space-y-3 text-xs md:text-sm text-slate-300 leading-relaxed">
+                                            {(detail.scenario_paragraphs || []).map((pHtml, idx) => (
+                                                <p key={idx} dangerouslySetInnerHTML={{ __html: pHtml }} />
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {detail.expected_outcomes?.length > 0 && (
+                                        <div className="bg-dark-lighter/80 border border-emerald-500/20 rounded-3xl p-6 space-y-3 shadow-xl">
+                                            <h3 className="text-sm font-extrabold text-emerald-300 flex items-center gap-2">
+                                                <CheckCircle size={16} /> {detail.outcomes_heading}
+                                            </h3>
+                                            <ul className="space-y-2">
+                                                {detail.expected_outcomes.map((item, i) => (
+                                                    <li key={i} className="flex items-start gap-2 text-xs text-slate-200 leading-relaxed">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-2 shrink-0" />
+                                                        <span>{item}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    )}
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveTab('step-1')}
+                                        className="w-full py-3.5 rounded-2xl bg-gradient-to-l from-primary to-indigo-600 hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg transition-all"
+                                    >
+                                        <span>شروع گام ۱</span>
+                                        <ChevronLeft size={16} />
+                                    </button>
+                                </div>
+
+                                <div className="lg:col-span-7 bg-dark-lighter/80 border border-white/[0.07] rounded-3xl p-6 space-y-4 shadow-xl">
+                                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                                        <div>
+                                            <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+                                                <FileText size={18} className="text-cyan-400" /> مدارک پرونده ({initialDocs.length} مدرک)
+                                            </h2>
+                                            <p className="text-[11px] text-slate-400 mt-0.5">
+                                                می‌توانید مدارک را همینجا مشاهده کنید یا برای کار با هوش مصنوعی دانلود نمایید.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            disabled={downloadingId === 'zip'}
+                                            onClick={() => handleDownloadZip(false)}
+                                            className="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 text-xs font-bold flex items-center gap-2 transition-all"
+                                        >
+                                            {downloadingId === 'zip' ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
+                                            <span>دانلود همه مدارک (ZIP)</span>
+                                        </button>
+                                    </div>
+
+                                    {renderDocList(initialDocs)}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* TABS 1..4: Each Step with Documents + Prompt Answer Box */}
+                        {activeStepObj && (() => {
+                            const st = activeStepObj;
+                            const stepDocs = allDocs.filter(d => (st.doc_indices || []).includes(d.index));
+                            const currentIdx = steps.findIndex(s => s.step === st.step);
+                            const prevStep = currentIdx > 0 ? steps[currentIdx - 1] : null;
+                            const nextStep = currentIdx < steps.length - 1 ? steps[currentIdx + 1] : null;
+                            const promptVal = stepPrompts[String(st.step)] || '';
+
+                            return (
+                                <div className="bg-dark-lighter/80 border border-white/[0.07] rounded-3xl p-6 md:p-8 space-y-6 shadow-2xl">
+                                    {/* Step Title & Task */}
+                                    <div className="space-y-4">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-primary/15 border border-primary/30 text-purple-200">
+                                                {st.badge}
+                                            </span>
+                                            {st.duration_hint && (
+                                                <span className="text-[11px] text-slate-400">{st.duration_hint}</span>
+                                            )}
+                                        </div>
+
+                                        <h2 className="text-xl md:text-2xl font-black text-white">{st.title}</h2>
+
+                                        {st.narrative_paragraphs?.length > 0 && (
+                                            <div className="rounded-2xl bg-amber-500/[0.07] border border-amber-500/25 p-4 space-y-2 text-xs md:text-sm text-amber-100 leading-relaxed">
+                                                {st.narrative_paragraphs.map((pHtml, i) => (
+                                                    <p key={i} dangerouslySetInnerHTML={{ __html: pHtml }} />
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        <div className="rounded-2xl bg-primary/[0.08] border border-primary/25 p-5 space-y-2">
+                                            <div className="text-xs font-extrabold text-primary">کاری که در این بخش باید انجام دهید:</div>
+                                            <p
+                                                className="text-xs md:text-sm text-slate-100 leading-relaxed"
+                                                dangerouslySetInnerHTML={{ __html: st.task_html }}
+                                            />
+                                            {st.where_text && (
+                                                <p className="text-[11px] text-slate-400 pt-2 border-t border-white/[0.06]">
+                                                    <strong className="text-slate-300">مدارک مرتبط: </strong>
+                                                    {st.where_text}
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Step Relevant Documents */}
+                                    {stepDocs.length > 0 && (
+                                        <div className="space-y-2.5">
+                                            <div className="text-xs font-extrabold text-slate-300">مدارک مورد نیاز این گام:</div>
+                                            {renderDocList(stepDocs)}
+                                        </div>
+                                    )}
+
+                                    {/* Prompt Input Box as Answer for this Step */}
+                                    <div className="rounded-2xl bg-dark/70 border border-emerald-500/30 p-5 space-y-3">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <label className="text-sm font-extrabold text-white flex items-center gap-2">
+                                                <Sparkles size={16} className="text-emerald-400" />
+                                                <span>متن پرامپت شما (پاسخ این گام)</span>
+                                            </label>
+                                            {promptVal.trim() && (
+                                                <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1">
+                                                    <CheckCircle size={12} /> ذخیره خودکار پیش‌نویس
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <textarea
+                                            rows={6}
+                                            value={promptVal}
+                                            onChange={(e) => updateStepPrompt(st.step, e.target.value)}
+                                            placeholder={`پرامپتی که برای حل «${st.nav_subtitle || st.title}» طراحی کرده‌اید اینجا بنویسید...`}
+                                            className="w-full bg-dark-lighter border border-white/10 focus:border-emerald-400 rounded-2xl px-4 py-3 text-xs md:text-sm text-slate-100 leading-relaxed focus:outline-none resize-y"
+                                        />
+
+                                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => copyStepWithDocs(st)}
+                                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-bold text-slate-200 transition-all"
+                                            >
+                                                <Copy size={14} className="text-primary" />
+                                                <span>کپی پرامپت همراه با متن مدارک این گام</span>
+                                            </button>
+
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setActiveTab(prevStep ? `step-${prevStep.step}` : 'overview')}
+                                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs font-bold text-slate-300"
+                                                >
+                                                    <ChevronRight size={14} />
+                                                    <span>{prevStep ? prevStep.tab_label : 'پرونده و مدارک'}</span>
+                                                </button>
+
+                                                {nextStep ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setActiveTab(`step-${nextStep.step}`)}
+                                                        className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-primary hover:brightness-110 text-xs font-extrabold text-white shadow-md transition-all"
+                                                    >
+                                                        <span>گام بعدی: {nextStep.tab_label}</span>
+                                                        <ChevronLeft size={14} />
+                                                    </button>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setActiveTab('submit')}
+                                                        className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-l from-emerald-500 to-teal-500 hover:brightness-110 text-xs font-extrabold text-white shadow-md transition-all"
+                                                    >
+                                                        <span>رفتن به ارسال نهایی</span>
+                                                        <ChevronLeft size={14} />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
+                        {/* FINAL TAB: Review Steps + Optional Answer File Upload + Final Submit */}
+                        {activeTab === 'submit' && (
+                            <form onSubmit={handleSubmit} className="bg-dark-lighter/85 border border-emerald-500/30 rounded-3xl p-6 md:p-8 space-y-6 shadow-2xl">
+                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-white/[0.07]">
+                                    <div>
+                                        <h2 className="text-lg font-black text-white flex items-center gap-2">
+                                            <Send size={18} className="text-emerald-400" /> جمع‌بندی و ارسال نهایی پاسخ‌ها
+                                        </h2>
+                                        <p className="text-xs text-slate-400 mt-1">
+                                            پرامپت‌هایی که در تب هر گام نوشته‌اید اینجا بررسی می‌شوند؛ همچنین در صورت نیاز فایل خروجی یا توضیح نهایی را بارگذاری کنید.
+                                        </p>
+                                    </div>
+                                    <span className="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 shrink-0">
+                                        {completedStepsCount} از {steps.length} گام دارای پاسخ
+                                    </span>
+                                </div>
+
+                                {/* Step Prompts Checklist */}
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    {steps.map((st) => {
+                                        const val = (stepPrompts[String(st.step)] || '').trim();
+                                        return (
+                                            <button
+                                                key={st.step}
+                                                type="button"
+                                                onClick={() => setActiveTab(`step-${st.step}`)}
+                                                className={`text-right p-4 rounded-2xl border transition-all flex items-start justify-between gap-3 ${
+                                                    val
+                                                        ? 'bg-emerald-500/[0.06] border-emerald-500/25 hover:border-emerald-400/50'
+                                                        : 'bg-white/[0.02] border-white/[0.07] hover:border-primary/40'
+                                                }`}
+                                            >
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="text-xs font-extrabold text-white">
+                                                        {st.tab_label}{st.nav_subtitle ? ` — ${st.nav_subtitle}` : ''}
+                                                    </div>
+                                                    <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">
+                                                        {val || 'پرامپتی وارد نشده — برای نوشتن پاسخ کلیک کنید'}
+                                                    </p>
+                                                </div>
+                                                {val ? (
+                                                    <CheckCircle size={17} className="text-emerald-400 shrink-0 mt-0.5" />
+                                                ) : (
+                                                    <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-md shrink-0">
+                                                        تکمیل نشده
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    {/* File Upload Zone */}
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-200 mb-2">
+                                            بارگذاری فایل خروجی یا گزارش نهایی (اختیاری)
+                                        </label>
+                                        <input
+                                            ref={answerFileRef}
+                                            type="file"
+                                            accept=".pdf,.docx,.xlsx,.csv,.txt,.md"
+                                            onChange={(e) => {
+                                                const f = e.target.files?.[0];
+                                                if (f) handleUploadFile(f);
+                                                e.target.value = '';
+                                            }}
+                                            className="hidden"
+                                        />
+                                        <div
+                                            onClick={() => !parsingFile && answerFileRef.current?.click()}
+                                            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                                            onDragLeave={() => setDragOver(false)}
+                                            onDrop={(e) => {
+                                                e.preventDefault();
+                                                setDragOver(false);
+                                                const f = e.dataTransfer?.files?.[0];
+                                                if (f) handleUploadFile(f);
+                                            }}
+                                            className={`h-[146px] rounded-2xl border-2 border-dashed p-5 flex items-center justify-center text-center cursor-pointer transition-all ${
+                                                dragOver
+                                                    ? 'border-emerald-400 bg-emerald-500/15'
+                                                    : uploadedFileName
+                                                        ? 'border-emerald-500/45 bg-emerald-500/[0.07]'
+                                                        : 'border-white/15 hover:border-emerald-400/50 bg-white/[0.02]'
+                                            }`}
+                                        >
+                                            {parsingFile ? (
+                                                <div className="flex flex-col items-center gap-2">
+                                                    <Loader2 size={22} className="text-emerald-400 animate-spin" />
+                                                    <span className="text-xs font-bold text-slate-200">در حال خواندن فایل...</span>
+                                                </div>
+                                            ) : uploadedFileName ? (
+                                                <div className="w-full flex items-center justify-between gap-2 text-right">
+                                                    <div className="flex items-center gap-2.5 min-w-0">
+                                                        <CheckCircle size={18} className="text-emerald-400 shrink-0" />
+                                                        <div className="min-w-0">
+                                                            <p className="text-xs font-extrabold text-emerald-200 truncate">{uploadedFileName}</p>
+                                                            <p className="text-[10px] text-slate-400">فایل آماده ارسال است</p>
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setUploadedFileName('');
+                                                            setUploadedFileText('');
+                                                        }}
+                                                        className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 shrink-0"
+                                                    >
+                                                        <X size={14} />
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-1.5">
+                                                    <FileText size={24} className="mx-auto text-emerald-400" />
+                                                    <p className="text-xs font-extrabold text-white">انتخاب فایل یا رها کردن در اینجا</p>
+                                                    <p className="text-[10px] text-slate-400">اکسل (XLSX)، PDF، Word، TXT، CSV</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Extra Output / Notes */}
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-200 mb-2">
+                                            خروجی نهایی هوش مصنوعی یا توضیحات تکمیلی (اختیاری)
+                                        </label>
+                                        <textarea
+                                            rows={5}
+                                            value={extraNotes}
+                                            onChange={(e) => updateExtraNotes(e.target.value)}
+                                            placeholder="در صورت تمایل نتیجه نهایی، جدول یا توضیح کوتاهی که با پرامپت‌ها به دست آوردید اینجا قرار دهید..."
+                                            className="w-full h-[146px] bg-dark border border-white/10 focus:border-emerald-400 rounded-2xl px-4 py-3 text-xs text-slate-100 leading-relaxed focus:outline-none resize-none"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-white/[0.07]">
+                                    <p className="text-xs text-slate-300 leading-relaxed">
+                                        پس از ارسال، پاسخ‌های شما توسط هوش مصنوعی نمره‌دهی شده و نمره همراه با کلیدواژه‌های نقاط ضعف در پروفایل شما ثبت خواهد شد.
+                                    </p>
+                                    <button
+                                        type="submit"
+                                        disabled={submitting || parsingFile}
+                                        className="px-7 py-3.5 rounded-2xl bg-gradient-to-l from-emerald-500 to-teal-500 hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(16,185,129,0.3)] transition-all disabled:opacity-50 shrink-0"
+                                    >
+                                        {submitting ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+                                        <span>ارسال نهایی برای نمره‌دهی هوشمند</span>
+                                    </button>
+                                </div>
+                            </form>
+                        )}
                     </div>
-                </div>
+                ) : null
             )}
         </div>
     );
