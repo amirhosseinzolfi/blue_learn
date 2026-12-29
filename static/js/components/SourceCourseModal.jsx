@@ -718,7 +718,7 @@ function SourceCourseModal({ onClose, onCourseCreated, autoGenerateSessionCovers
                                         تولید خودکار محتوای همه جلسات بلافاصله پس از ساخت دوره
                                     </span>
                                     <p className="text-[11px] text-slate-400 leading-relaxed">
-                                        اگر تیک نزنید، دوره فوراً ساخته می‌شود و محتوای هر جلسه هنگام باز کردن آن (یا با دکمه «تولید یکجا» داخل صفحه دوره) تولید خواهد شد.
+                                        اگر تیک نزنید، دوره فوراً ساخته می‌شود و محتوای هر جلسه هنگام باز کردن آن تولید خواهد شد.
                                     </p>
                                 </div>
                             </label>

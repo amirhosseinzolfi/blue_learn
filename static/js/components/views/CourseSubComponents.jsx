@@ -84,7 +84,7 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
             <div className={`absolute top-0 right-0 w-80 h-80 ${sColor.classes.glow} rounded-full blur-[120px] pointer-events-none opacity-20`} />
             <div className={`absolute bottom-0 left-0 w-96 h-96 ${sColor.classes.bgLight} rounded-full blur-[150px] pointer-events-none opacity-10`} />
 
-            {/* Simplified Header + Optional Batch Generation Control */}
+            {/* Simplified Header */}
             <div className="flex flex-wrap items-center justify-between gap-5 mb-10 relative z-10">
                 <div className="flex items-center gap-5">
                     <div className={`p-4 rounded-3xl ${sColor.classes.bgLight} shadow-xl border border-white/10 backdrop-blur-md`}>
@@ -99,18 +99,6 @@ function CourseRoadmap({ course, sColor, onItemClick, viewingItem, batchGenState
                         </div>
                     </div>
                 </div>
-
-                {ungeneratedCount > 0 && onGenerateAll && !isBatchActiveHere && (
-                    <button
-                        type="button"
-                        onClick={() => onGenerateAll(course.id)}
-                        disabled={Boolean(batchGenState?.active)}
-                        className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r ${sColor.classes.from} ${sColor.classes.to} text-white text-xs font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all disabled:opacity-45`}
-                    >
-                        <Sparkles size={15} />
-                        <span>تولید یکجای همه جلسات ({ungeneratedCount} درس)</span>
-                    </button>
-                )}
             </div>
 
             {/* Live Batch Generation Progress Banner */}
