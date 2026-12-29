@@ -159,7 +159,8 @@ def _normalize_persian(text: Optional[str]) -> str:
 
 def is_enterprise_ai_course(course_or_title: Any) -> bool:
     """
-    Returns True ONLY for the corporate AI course ('دوره هوش مصنوعی سازمانی' or clones/assigned copies).
+    Returns True ONLY for the corporate AI course ('هوش مصنوعی و پرامپت‌نویسی سازمانی'
+    / 'هوش مصنوعی سازمانی' or its enrolled/assigned copies).
     """
     if course_or_title is None:
         return False
@@ -170,8 +171,18 @@ def is_enterprise_ai_course(course_or_title: Any) -> bool:
             getattr(course_or_title, "title", "") or "",
             getattr(course_or_title, "short_title", "") or "",
         ]
-    target = _normalize_persian("هوش مصنوعی سازمانی")
-    return any(target in _normalize_persian(c) for c in candidates if c)
+    compact_targets = (
+        "هوشمصنوعیوپرامپتنویسیسازمانی",
+        "پرامپتنویسیسازمانی",
+        "هوشمصنوعیسازمانی",
+    )
+    for c in candidates:
+        if not c:
+            continue
+        compact = _normalize_persian(c).replace(" ", "")
+        if any(t in compact for t in compact_targets):
+            return True
+    return False
 
 
 def normalize_department_name(department: Optional[str]) -> str:
