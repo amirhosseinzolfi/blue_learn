@@ -127,12 +127,15 @@ def _serialize_auth_user(user: models.User, db: Session) -> dict:
         admin_obj = db.query(models.User).filter(models.User.id == user.admin_id).first()
         if admin_obj:
             org_name = admin_obj.organization_name or admin_obj.username
+    profile = db.query(models.UserProfile).filter(models.UserProfile.user_id == user.id).first()
     return {
         "id": user.id,
         "username": user.username,
         "role": user.role or "user",
         "admin_id": user.admin_id,
         "organization_name": org_name,
+        "avatar_url": (profile.avatar_url if profile else "") or "",
+        "full_name": (profile.name if profile else "") or user.username,
     }
 
 

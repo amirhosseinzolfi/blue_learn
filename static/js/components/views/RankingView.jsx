@@ -115,9 +115,17 @@ function RankingView({ showToast }) {
                         {/* Identity + Rank */}
                         <div className="lg:col-span-5 flex items-center gap-4">
                             <div className="relative shrink-0">
-                                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 flex items-center justify-center text-white font-extrabold text-xl shadow-[0_8px_24px_rgba(168,85,247,0.35)]">
-                                    {getInitials(me.full_name)}
-                                </div>
+                                {me.avatar_url ? (
+                                    <img
+                                        src={me.avatar_url}
+                                        alt={me.full_name}
+                                        className="w-16 h-16 rounded-2xl object-cover ring-2 ring-primary/40 shadow-[0_8px_24px_rgba(168,85,247,0.3)]"
+                                    />
+                                ) : (
+                                    <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 flex items-center justify-center text-white font-extrabold text-xl shadow-[0_8px_24px_rgba(168,85,247,0.35)]">
+                                        {getInitials(me.full_name)}
+                                    </div>
+                                )}
                                 {me.rank && (
                                     <span className="absolute -bottom-2 -right-2 px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px] shadow-md">
                                         #{me.rank}
@@ -259,9 +267,17 @@ function RankingView({ showToast }) {
                             >
                                 <div className="relative mb-3">
                                     {isFirst && <Crown size={20} className="text-amber-400 mx-auto mb-1" />}
-                                    <div className={`w-14 h-14 rounded-2xl flex items-center justify-center font-extrabold text-lg text-white ${isFirst ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-dark-lightest border border-white/10'}`}>
-                                        {getInitials(entry.full_name)}
-                                    </div>
+                                    {entry.avatar_url ? (
+                                        <img
+                                            src={entry.avatar_url}
+                                            alt={entry.full_name}
+                                            className={`w-14 h-14 rounded-2xl object-cover ${isFirst ? 'ring-2 ring-amber-400/70' : 'ring-1 ring-white/15'}`}
+                                        />
+                                    ) : (
+                                        <div className={`w-14 h-14 rounded-2xl flex items-center justify-center font-extrabold text-lg text-white ${isFirst ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-dark-lightest border border-white/10'}`}>
+                                            {getInitials(entry.full_name)}
+                                        </div>
+                                    )}
                                     <span className={`absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full text-[10px] font-black ${badgeBg}`}>
                                         رتبه {entry.rank}
                                     </span>
@@ -309,9 +325,17 @@ function RankingView({ showToast }) {
                                         }`}>
                                             {entry.rank}
                                         </div>
-                                        <div className="w-9 h-9 rounded-xl bg-dark-lightest border border-white/[0.06] flex items-center justify-center text-xs font-bold text-slate-200 shrink-0">
-                                            {getInitials(entry.full_name)}
-                                        </div>
+                                        {entry.avatar_url ? (
+                                            <img
+                                                src={entry.avatar_url}
+                                                alt={entry.full_name}
+                                                className="w-9 h-9 rounded-xl object-cover ring-1 ring-white/10 shrink-0"
+                                            />
+                                        ) : (
+                                            <div className="w-9 h-9 rounded-xl bg-dark-lightest border border-white/[0.06] flex items-center justify-center text-xs font-bold text-slate-200 shrink-0">
+                                                {getInitials(entry.full_name)}
+                                            </div>
+                                        )}
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2">
                                                 <span className="text-sm font-bold text-white truncate">{entry.full_name}</span>

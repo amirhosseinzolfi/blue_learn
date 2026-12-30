@@ -41,6 +41,82 @@ body {
     font-family: 'Fira Code', 'Cascadia Code', monospace;
 }
 
+/* ── Responsive markdown tables (same look, horizontal scroll on small screens) ── */
+.md-content .md-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    margin: 2em 0;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(168, 85, 247, 0.35) transparent;
+}
+.md-content .md-table-wrap > table {
+    margin: 0;
+}
+.md-content .md-table-wrap::-webkit-scrollbar { height: 5px; }
+.md-content .md-table-wrap::-webkit-scrollbar-thumb,
+.md-content .md-table-wrap:hover::-webkit-scrollbar-thumb {
+    background: rgba(168, 85, 247, 0.35);
+    border-radius: 10px;
+}
+
+/* ── Mermaid diagrams ── */
+.md-content .md-mermaid {
+    margin: 2em 0;
+    padding: 1.25rem;
+    border-radius: 1rem;
+    border: 1px solid rgba(168, 85, 247, 0.15);
+    background: linear-gradient(180deg, rgba(168, 85, 247, 0.05), rgba(15, 13, 22, 0.4));
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    text-align: center;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(168, 85, 247, 0.35) transparent;
+}
+.md-content .md-mermaid::-webkit-scrollbar { height: 5px; }
+.md-content .md-mermaid::-webkit-scrollbar-thumb,
+.md-content .md-mermaid:hover::-webkit-scrollbar-thumb {
+    background: rgba(168, 85, 247, 0.35);
+    border-radius: 10px;
+}
+.md-content .md-mermaid svg {
+    display: block;
+    margin: 0 auto;
+    width: var(--mmd-w, 100%);
+    max-width: 100%;
+    height: auto;
+}
+.md-content .md-mermaid foreignObject * {
+    margin: 0;
+    line-height: 1.5;
+}
+.md-content .md-mermaid.is-loading {
+    min-height: 160px;
+    background:
+        linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.06), transparent) 0 0 / 200% 100%,
+        rgba(15, 13, 22, 0.4);
+    animation: mmd-shimmer 1.4s linear infinite;
+}
+@keyframes mmd-shimmer {
+    to { background-position: -200% 0, 0 0; }
+}
+
+@media (max-width: 767px) {
+    /* Keep table cells readable; let the wrapper scroll instead of squeezing */
+    .md-content .md-table-wrap > table { font-size: 0.8125rem; }
+    .md-content .md-table-wrap th,
+    .md-content .md-table-wrap td { min-width: 7.5rem; }
+    .md-content .md-table-wrap th { white-space: nowrap; }
+
+    /* Diagrams keep a legible size and scroll horizontally if wider than screen */
+    .md-content .md-mermaid { padding: 0.875rem; margin-left: 0; margin-right: 0; }
+    .md-content .md-mermaid svg { width: var(--mmd-mw, 100%); max-width: none; }
+}
+
 /* Custom minimal scrollbar — hidden by default, visible on hover */
 ::-webkit-scrollbar {
     width: 3px;

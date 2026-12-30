@@ -153,7 +153,13 @@ function App() {
             education:             d.education || '',
             department:            d.department || '',
             background_experience: d.background_experience || '',
-            additional_info:       d.additional_info || ''
+            primary_goals:         d.primary_goals || '',
+            interests:             d.interests || '',
+            additional_info:       d.additional_info || '',
+            avatar_url:            d.avatar_url || '',
+            admin_id:              d.admin_id || 0,
+            admin_username:        d.admin_username || '',
+            organization_name:     d.organization_name || ''
         });
         setSettingsMeta({
             has_user_api_key:      Boolean(d.has_user_api_key),
@@ -864,6 +870,7 @@ function App() {
                     department: settings.department,
                     background_experience: settings.background_experience,
                     additional_info: settings.additional_info,
+                    admin_username: settings.admin_username || '',
                 };
             const res = await api.saveSettings(payload);
             if (res && res.settings) {
@@ -964,7 +971,17 @@ function App() {
                 <div className="absolute bottom-[-10%] left-[-10%] w-[30rem] h-[30rem] bg-indigo-500/10 blur-[120px] rounded-full" />
             </div>
 
-            <Sidebar currentView={currentView} currentUser={currentUser} onNavigate={handleSidebarNavigate} onOpenChatModal={openChatModal} onOpenSourceCourseModal={openSourceCourseModal} onOpenCourseCreateModal={openCourseCreateModal} onLogout={handleLogout} />
+            <Sidebar
+                currentView={currentView}
+                currentUser={currentUser}
+                onNavigate={handleSidebarNavigate}
+                onOpenChatModal={openChatModal}
+                onOpenSourceCourseModal={openSourceCourseModal}
+                onOpenCourseCreateModal={openCourseCreateModal}
+                onLogout={handleLogout}
+                userAvatar={settings.avatar_url || ''}
+                userDisplayName={settings.name || currentUser || ''}
+            />
 
             <main ref={mainScrollRef} className="flex-1 h-screen overflow-y-auto p-4 md:p-8 relative">
                 <div className="max-w-6xl mx-auto pb-12">
@@ -1104,6 +1121,7 @@ function App() {
                             onSave={handleSaveSettings}
                             currentUser={currentUser}
                             onLogout={handleLogout}
+                            showToast={showToast}
                         />
                     )}
                 </div>

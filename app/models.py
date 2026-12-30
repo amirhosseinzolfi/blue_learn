@@ -236,7 +236,9 @@ class UserProfile(Base):
     department = Column(String, nullable=True)
     background_experience = Column(Text, nullable=True)
     primary_goals = Column(Text, nullable=True)
+    interests = Column(Text, nullable=True)
     additional_info = Column(Text, nullable=True)
+    avatar_url = Column(String, nullable=True)
     
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     

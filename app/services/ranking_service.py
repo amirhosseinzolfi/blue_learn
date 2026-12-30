@@ -102,6 +102,7 @@ def compute_user_score_summary(db: Session, user: models.User) -> dict:
     full_name = (profile.name if profile and profile.name else None) or user.username
     department = profile.department if profile else None
     education_level = profile.education_level if profile else None
+    avatar_url = (profile.avatar_url if profile else None) or ""
 
     # 1. Courses & sessions
     courses = db.query(models.Course).filter(models.Course.user_id == user.id).all()
@@ -239,6 +240,7 @@ def compute_user_score_summary(db: Session, user: models.User) -> dict:
         "user_id": user.id,
         "username": user.username,
         "full_name": full_name,
+        "avatar_url": avatar_url,
         "department": department,
         "education_level": education_level,
         "role": user.role or "user",

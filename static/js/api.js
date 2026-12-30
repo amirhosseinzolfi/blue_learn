@@ -83,6 +83,12 @@ const api = {
     },
 
     saveSettings:    (data) => api.post('/settings', data),
+    uploadAvatar:    (file) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return api.post('/profile/avatar', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+    },
+    deleteAvatar:    ()     => api.delete('/profile/avatar'),
     generateInsight: ()     => api.post('/generate-insight'),
     rebuildProfile:  ()     => api.post('/profile/rebuild'),
     fetchRecommendations:   () => api.get('/recommendations'),
